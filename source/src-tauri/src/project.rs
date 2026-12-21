@@ -117,7 +117,44 @@ pub fn check(p: &Project, d: &V) -> R<()> {
     }
     Ok(())
 }
+pub fn card_version(p: &Project) -> Option<String> {
+    let meta = fs::metadata(p.template.as_ref()?).ok()?;
+    let stamp = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!("{}-{}", stamp.as_nanos(), meta.len()))
+}
+
+// Treat embedded project data as JSON only. Never evaluate project scripts on refresh.
+pub fn card_snapshot(p: &Project) -> R<V> {
+    let version = card_version(p).ok_or("未找到资料卡文件")?;
+    let html = fs::read_to_string(p.template.as_ref().ok_or("无模板")?)?;
+    let mut out = json!({"version":version});
+    for line in html.lines() {
+        if let Some((key, raw)) = line.strip_prefix("const ").and_then(|l| l.split_once('=')) {
+            if matches!(
+                key,
+                "creditSlots"
+                    | "creditInfo"
+                    | "creditImages"
+                    | "lifeCards"
+                    | "chapterData"
+                    | "placements"
+            ) {
+                out[key] = serde_json::from_str(raw.trim_end_matches(';'))?;
+            }
+        }
+    }
+    if card_version(p).as_deref() != Some(&version) {
+        return Err("资料卡正在写入".into());
+    }
+    Ok(out)
+}
+
 pub fn page(s: &App, k: &str, p: &Project, list: V) -> R<String> {
+    let version = card_version(p);
     let mut html = if let Some(f) = &p.template {
         fs::read_to_string(f)?
     } else {
@@ -152,6 +189,7 @@ pub fn page(s: &App, k: &str, p: &Project, list: V) -> R<String> {
     let mut boot = p.state.clone();
     boot["projects"] = list;
     boot["id"] = json!(k);
+    boot["cardVersion"] = json!(version);
     boot["fps"] = json!(p.fps);
     if let Some(i) = html.find("function persist()") {
         let j = i + html[i..].find('\n').ok_or("模板错误")?;
@@ -233,7 +271,48 @@ pub fn load(home: &Path, dir: &Path) -> R<BTreeMap<String, Project>> {
             );
         }
     }
+    let ov = overrides(home).unwrap_or(json!({}));
+    for (k, o) in ov.as_object().into_iter().flatten() {
+        if let Some(p) = db.get_mut(k) {
+            if let Some(n) = o["name"].as_str() {
+                p.name = n.into()
+            }
+            p.hidden = o["hidden"].as_bool().unwrap_or(false);
+        }
+    }
     Ok(db)
+}
+pub fn updated(home: &Path, k: &str) -> f64 {
+    ["json", "cues", "wave"]
+        .iter()
+        .filter_map(|ext| fs::metadata(home.join(format!("{k}.{ext}"))).ok())
+        .filter_map(|m| m.modified().ok())
+        .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs_f64())
+        .fold(0., f64::max)
+}
+pub fn overrides(home: &Path) -> R<V> {
+    let f = home.join("overrides.json");
+    let v: V = if f.exists() {
+        serde_json::from_slice(&fs::read(f)?)?
+    } else {
+        json!({})
+    };
+    if v.is_object() {
+        Ok(v)
+    } else {
+        Err("工程设置文件格式错误".into())
+    }
+}
+pub fn save_overrides(home: &Path, v: &V) -> R<()> {
+    atomic(&home.join("overrides.json"), v.to_string())
+}
+pub fn save_library(home: &Path, db: &BTreeMap<String, Project>) -> R<()> {
+    let mut lib = json!({});
+    for (key, p) in db.iter().filter(|(_, p)| p.template.is_none()) {
+        lib[key] = json!({"name":p.name,"video":p.video,"duration":p.duration,"fps":p.fps})
+    }
+    atomic(&home.join("library.json"), lib.to_string())
 }
 pub fn state(home: &Path, k: &str) -> R<V> {
     let f = home.join(format!("{k}.json"));

@@ -28,5 +28,5 @@ export async function project(id){
   const source=fn.toString(),code=source.slice(source.indexOf('{',source.indexOf('=>'))+1,source.lastIndexOf('}'))
   return call('motion',{rev,code,layers})
  }
- return {rev,cues,cue,scene,change:changes=>call('cues',{rev,changes}),motion:()=>call('motion'),seek:time=>call('transport',{time,action:'seek'}),play:()=>call('transport',{action:'play'}),pause:()=>call('transport',{action:'pause'}),status:()=>call('status')}
+ return {rev,cues,cue,scene,publication:()=>call('publication'),savePublication:draft=>call('publication',draft),change:changes=>call('cues',{rev,changes}),motion:()=>call('motion'),seek:time=>call('transport',{time,action:'seek'}),play:()=>call('transport',{action:'play'}),pause:()=>call('transport',{action:'pause'}),status:()=>call('status')}
 }

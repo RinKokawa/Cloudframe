@@ -7,8 +7,8 @@ export function startStudio(ui){
  }
  document.title='云帧 Studio · '+YF.projects.find(p=>p.id===YF.id).name
  document.body.classList.add('studio')
- one('header .title').innerHTML='<select id="library" title="切换工程"></select><button id="addFilm">＋ 导入</button>'
- for(let p of YF.projects)el('library').add(new Option(p.name,p.id,false,p.id===YF.id))
+ one('header .title').innerHTML='<select id="library" title="切换工程"></select><button id="addFilm">＋ 导入</button><button id="allProjects" title="返回工程列表">工程列表</button>'
+ for(let p of YF.projects)if(!p.hidden||p.id===YF.id)el('library').add(new Option(p.name,p.id,false,p.id===YF.id))
  el('saved').before(Object.assign(document.createElement('button'),{id:'hub',textContent:'● API  '+location.port}))
  mount(one('main'),' <div id="rail"><button data-tab="subs" class="picked">字幕</button><button data-tab="looks">特效</button><button data-tab="motion">Motion</button></div><div id="looks" hidden></div><div id="motionEdit" hidden><div class="bar"><strong>场景脚本</strong><span class="grow"></span><button id="insert">＋ 示例</button><button id="runCode" class="blue">运行 ▶</button></div><textarea id="codeBox" spellcheck="false" placeholder="JavaScript · Ctrl + Enter 运行"></textarea><div id="result"></div><div class="hint">1920 × 1080　·　秒　·　中心锚点<br>text / rect / line / circle<br>cue(1).start　wait(1)　parallel(…)　to(…) </div><div class="bar"><button id="jumpFx">定位动效</button><button id="clearFx">清空场景</button><button id="saveFx">导出 JS</button></div></div>')
  for(const c of [...document.querySelectorAll('main>section>.fx')])el('looks').append(c)
@@ -17,7 +17,7 @@ export function startStudio(ui){
   for(let b of document.querySelectorAll('#rail button'))b.classList.toggle('picked',b===btn)
   aside.hidden=btn.dataset.tab!=='subs';el('looks').hidden=btn.dataset.tab!=='looks';el('motionEdit').hidden=btn.dataset.tab!=='motion'
  }
- ui.mount()
+ ui.mount(YF.id,YF.projects.find(p=>p.id===YF.id).name)
  el('hub').onclick=()=>{el('address').textContent=location.origin+'/api/v1';el('apiInfo').showModal()}
  el('hideApi').onclick=()=>el('apiInfo').close()
  el('openData').onclick=()=>req('/folder',{});el('openDocs').onclick=()=>req('/docs',{})
@@ -40,6 +40,7 @@ export function startStudio(ui){
   if(!blocked)location.href=url
  }
  el('library').onchange=e=>leave('/edit/'+e.target.value)
+ el('allProjects').onclick=()=>leave('/')
  el('addFilm').onclick=async()=>{status('正在导入并分析波形…');try{const p=await req('/import',{});if(p.id)leave('/edit/'+p.id);else status('已取消')}catch(e){status('导入失败');toast(e.message)}}
  window.studioSave=()=>{let x=project();if(last===x)return;undo.push(last);if(undo.length>50)undo.shift();redo=[];last=x;schedule()}
  function schedule(){pending=true;dirty=true;lastPaint=-1;status('保存中…');clearTimeout(task);task=setTimeout(flush,150)}
@@ -52,12 +53,49 @@ export function startStudio(ui){
  function travel(from,to){if(!from.length||document.querySelector('dialog[open]'))return;to.push(last);apply(JSON.parse(from.pop()));schedule()}
  el('undoBtn').onclick=()=>travel(undo,redo);el('redoBtn').onclick=()=>travel(redo,undo)
  window.addEventListener('beforeunload',e=>{if(pending||writing||blocked||renderBusy||box.dataset.modified==="1"){flush();e.preventDefault();e.returnValue=''}})
+ let cardVersion=YF.cardVersion, retryCards=0
+ function refreshCards(next){
+  const {creditSlots:slots,creditInfo:info,creditImages:images,placements:places,chapterData:chapters,lifeCards:life}=next
+  const dictionary=x=>x&&typeof x==='object'&&!Array.isArray(x)
+  const validRange=r=>Array.isArray(r)&&Number.isInteger(r[0])&&Number.isInteger(r[1])&&r[0]>=1&&r[0]<=r[1]&&r[1]<=rows.length
+  const hasSidebar=typeof chapterData!=='undefined'
+  if(!dictionary(info)||!dictionary(images)||!Array.isArray(slots)||
+     !slots.every(r=>validRange(r)&&r.length>2&&r.slice(2).every(k=>Array.isArray(info[k])))||
+     !Array.isArray(places)||!places.every(validRange)||
+     (hasSidebar&&(!Array.isArray(chapters)||!chapters.every(c=>Array.isArray(c)&&Number.isInteger(c[0])&&c[0]>=0&&c[0]<=rows.length)))||
+     (typeof lifeCards!=='undefined'&&!dictionary(life)))throw Error('资料卡数据尚未就绪')
+  const replace=(target,value)=>{
+   for(const k of Object.keys(target))delete target[k]
+   for(const [k,v] of Object.entries(value))if(k!=='__proto__')target[k]=v
+  }
+  replace(creditInfo,info);replace(creditImages,images)
+  creditSlots.splice(0,creditSlots.length,...slots)
+  placements.splice(0,placements.length,...places)
+  if(typeof lifeCards!=='undefined')replace(lifeCards,life)
+  if(hasSidebar){
+   chapterData.splice(0,chapterData.length,...chapters)
+   el('cardN').textContent=slots.length;el('chapterN').textContent=chapters.length
+   if(markerPane!=='subs'){
+    const scroll=pointBox.scrollTop
+    renderPoints();pointBox.scrollTop=scroll
+   }
+  }
+  creditSlot=null;syncProducts(v.currentTime);dirty=true;tick()
+  cardVersion=next.version
+  toast('资料卡已更新 · '+slots.length+' 张')
+ }
  let polling=false
  setInterval(async()=>{
   if(polling||writing||blocked||pending||renderBusy||drag||document.querySelector('dialog[open]'))return
   polling=true
   try{
-   const x=await req('poll',{time:v.currentTime,gpu:el('device').textContent,playing:!v.paused})
+   const x=await req('poll',{time:v.currentTime,gpu:el('device').textContent,cards:creditSlots.length,cardVersion,draft:box.dataset.modified==='1',playing:!v.paused})
+   if(x.cardVersion&&x.cardVersion!==cardVersion&&Date.now()>retryCards){
+    try{
+     const next=await req('cards')
+     if(!drag&&!renderBusy&&!document.querySelector('dialog[open]'))refreshCards(next)
+    }catch(err){retryCards=Date.now()+3000;status('资料卡更新失败，稍后重试');console.warn(err)}
+   }
    if(x.rev!==rev&&!pending&&!writing){
     const fresh=await req('state')
     if(!pending&&!writing&&box.dataset.modified!=='1'){undo.push(last);redo=[];apply(fresh);rev=fresh.rev;status('Agent 已更新 · v'+rev)}

@@ -122,11 +122,7 @@ pub fn import(s: &App) -> R<Response> {
             ..Default::default()
         },
     );
-    let mut lib = json!({});
-    for (key, p) in db.iter().filter(|(_, p)| p.template.is_none()) {
-        lib[key] = json!({"name":p.name,"video":p.video,"duration":p.duration,"fps":p.fps})
-    }
-    atomic(&s.home.join("library.json"), lib.to_string())?;
+    save_library(&s.home, &db)?;
     Ok(ok(json!({"id":k})))
 }
 #[derive(Clone)]
@@ -156,6 +152,13 @@ pub fn busy(s: &App) -> bool {
         .unwrap()
         .values()
         .any(|j| matches!(j.phase().as_str(), "准备中" | "编码中"))
+}
+pub fn busy_for(s: &App, k: &str) -> bool {
+    s.jobs
+        .lock()
+        .unwrap()
+        .values()
+        .any(|j| j.k == k && matches!(j.phase().as_str(), "准备中" | "编码中"))
 }
 pub fn render(s: &App, k: &str, p: &Project, b: V) -> R<Response> {
     let mut jobs = s.jobs.lock().unwrap();

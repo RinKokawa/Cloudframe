@@ -1,3 +1,4 @@
+import {Publication} from './Publication'
 import {useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
@@ -36,7 +37,7 @@ function Menu({editor:e}:{editor:Editor}){
  return <div id="commands" role="menu" style={{left:x,top:y}}><small>字幕 #{i+1}　·　{(e.rows[i].b-e.rows[i].a).toFixed(2)} 秒</small>{actions.map(([title,fn],n)=><button key={title} role="menuitem" autoFocus={!n} onClick={()=>{set(null);fn()}}>{title}{!n&&<small>双击</small>}</button>)}</div>
 }
 function root(){const el=document.createElement('div');el.style.display='contents';document.body.append(el);return createRoot(el)}
-Object.assign(window,{startStudio:()=>startStudio({...gpu,mount(){flushSync(()=>root().render(<Dock/>))},connect(e:Editor){
+Object.assign(window,{startStudio:()=>startStudio({...gpu,mount(project:string,name:string){const link=document.createElement("span");link.style.display="contents";document.getElementById("hub")!.before(link);createRoot(link).render(<Publication project={project} name={name}/>);flushSync(()=>root().render(<Dock/>))},connect(e:Editor){
  root().render(<Menu editor={e}/>);gpu.init(e.refresh).catch(()=>{})
  document.getElementById('tracks')!.title='右键字幕片段打开菜单 · 双击对轴 · Ctrl + 滚轮缩放'
 }})})

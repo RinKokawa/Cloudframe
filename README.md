@@ -15,7 +15,7 @@ A local-first Windows video editor for humans and AI agents. Edit bilingual subt
 
 ## 开始剪辑
 
-1. 导入本地 H.264 MP4 和 UTF-8 SRT。双语 SRT 每条的第一行放中文，第二行放原文。
+1. 启动后进入工程列表页，可以搜索、排序、切换网格或列表。点击「＋ 导入视频」导入本地 H.264 MP4 和 UTF-8 SRT，双语 SRT 每条的第一行放中文，第二行放原文。点击工程进入编辑器，左上角「工程列表」返回；工程菜单可以重命名、查看信息或删除。
 2. 右键字幕列表或时间轴中的字幕片段打开菜单，双击进入波形对轴。按住 Ctrl 滚动鼠标滚轮缩放时间轴。
 3. 在 Motion 面板编写 JavaScript，按 Ctrl+Enter 预览。按 I 和 O 标记导出区间。
 

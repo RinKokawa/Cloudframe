@@ -24,6 +24,7 @@ struct Project {
     name: String,
     video: PathBuf,
     template: Option<PathBuf>,
+    hidden: bool,
     rows: Vec<V>,
     state: V,
     fps: f64,
@@ -90,6 +91,7 @@ async fn handle(State(s): State<Arc<App>>, req: Request) -> Response {
 }
 async fn route(s: Arc<App>, req: Request) -> R<Response> {
     let path = req.uri().path().to_owned();
+    let query = req.uri().query().unwrap_or("").to_owned();
     let headers = req.headers().clone();
     let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
     if h("host") != s.host
@@ -133,12 +135,137 @@ async fn route(s: Arc<App>, req: Request) -> R<Response> {
         }
         serde_json::from_slice(&axum::body::to_bytes(req.into_body(), 16000000).await?)?
     };
-    tokio::task::spawn_blocking(move || dispatch(s, &path, get, ui, body)).await?
+    tokio::task::spawn_blocking(move || dispatch(s, &path, get, ui, body, &query)).await?
 }
-fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V) -> R<Response> {
+fn publication(home: &Path, k: &str, get: bool, body: &V) -> R<Response> {
+    let path = home.join(format!("{k}.publication.json"));
+    let current: V = if path.exists() {
+        serde_json::from_slice(&fs::read(&path)?)?
+    } else {
+        json!({"rev":0,"description":"","pinned":""})
+    };
+    if get {
+        return Ok(ok(current));
+    }
+    if current["rev"] != body["rev"] {
+        return Ok(err(409, "文案已有更新，请先复制当前草稿，再重新载入"));
+    }
+    let mut next = current.clone();
+    for key in ["description", "pinned"] {
+        if let Some(val) = body.get(key) {
+            let text = val.as_str().ok_or("文案必须为文本")?;
+            if text.len() > 512000 {
+                return Err("文案过长".into());
+            }
+            next[key] = json!(text)
+        }
+    }
+    next["rev"] = json!(current["rev"].as_u64().ok_or("版本无效")? + 1);
+    if path.exists() {
+        fs::copy(&path, path.with_extension("bak"))?;
+    }
+    atomic(&path, serde_json::to_vec(&next)?)?;
+    Ok(ok(next))
+}
+
+fn listing(home: &Path, db: &BTreeMap<String, Project>, all: bool) -> V {
+    json!(db
+        .iter()
+        .filter(|(_, p)| all || !p.hidden)
+        .map(|(k, p)| {
+            json!({
+                "id": k,
+                "name": p.name,
+                "rev": p.state["rev"],
+                "duration": p.duration,
+                "fps": p.fps,
+                "cues": p.rows.len(),
+                "builtin": p.template.is_some(),
+                "hidden": p.hidden,
+                "updated": updated(home, k),
+                "video": p.video,
+                "wave": home.join(format!("{k}.wave")).exists(),
+            })
+        })
+        .collect::<Vec<_>>())
+}
+fn manage(s: &App, db: &mut BTreeMap<String, Project>, k: &str, op: &str, b: &V) -> R<Response> {
+    let builtin = db.get(k).ok_or("未知工程")?.template.is_some();
+    let mut ov = overrides(&s.home)?;
+    match op {
+        "rename" => {
+            let raw = b["name"].as_str().ok_or("缺少名称")?;
+            let name: String = raw.trim().chars().filter(|c| !c.is_control()).collect();
+            let n = name.chars().count();
+            if n == 0 || n > 80 {
+                return Err("名称需为 1–80 个字符".into());
+            }
+            if !ov[k].is_object() {
+                ov[k] = json!({});
+            }
+            ov[k]["name"] = json!(name);
+            save_overrides(&s.home, &ov)?;
+            db.get_mut(k).unwrap().name = name.clone();
+            if !builtin {
+                save_library(&s.home, db)?;
+            }
+            Ok(ok(json!({"id":k,"name":name})))
+        }
+        "delete" => {
+            if media::busy_for(s, k) {
+                return Ok(err(409, "正在导出，请先结束任务"));
+            }
+            if builtin {
+                if !ov[k].is_object() {
+                    ov[k] = json!({});
+                }
+                ov[k]["hidden"] = json!(true);
+                save_overrides(&s.home, &ov)?;
+                db.get_mut(k).unwrap().hidden = true;
+                return Ok(ok(json!({"id":k,"hidden":true})));
+            }
+            db.remove(k);
+            if ov.as_object_mut().map(|m| m.remove(k).is_some()).unwrap_or(false) {
+                save_overrides(&s.home, &ov)?;
+            }
+            save_library(&s.home, db)?;
+            for ext in [
+                "json",
+                "bak",
+                "publication.json",
+                "publication.bak",
+                "wave",
+                "cues",
+            ] {
+                let f = s.home.join(format!("{k}.{ext}"));
+                if f.exists() {
+                    fs::remove_file(&f)?;
+                }
+            }
+            Ok(ok(json!({"id":k,"deleted":true})))
+        }
+        _ => {
+            if ov[k].is_object() {
+                if let Some(m) = ov[k].as_object_mut() {
+                    m.remove("hidden");
+                }
+                if ov[k].as_object().map(|m| m.is_empty()).unwrap_or(false) {
+                    ov.as_object_mut().unwrap().remove(k);
+                }
+                save_overrides(&s.home, &ov)?;
+            }
+            db.get_mut(k).unwrap().hidden = false;
+            Ok(ok(json!({"id":k,"hidden":false})))
+        }
+    }
+}
+fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Response> {
     let html = "text/html; charset=utf-8";
     let text = "text/plain; charset=utf-8";
     match path {
+        "/" | "/projects" => {
+            return Ok(raw(html, include_str!("../../src/projects.html")))
+        }
         "/studio.js" => {
             return Ok(raw(
                 "text/javascript; charset=utf-8",
@@ -179,36 +306,21 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V) -> R<Response> {
         _ => {}
     }
     let mut db = s.db.lock().unwrap();
-    let listing = || {
-        json!(db
-            .iter()
-            .map(|(k, p)| json!({"id":k,"name":p.name,"rev":p.state["rev"]}))
-            .collect::<Vec<_>>())
-    };
     if path == "/api/v1/projects" {
-        return Ok(ok(listing()));
+        return Ok(ok(listing(
+            &s.home,
+            &db,
+            q.split('&').any(|x| x == "all=1"),
+        )));
     }
-    if path == "/" {
+    if path == "/api/v1/last" {
         let last = fs::read_to_string(s.home.join("last")).unwrap_or_default();
-        if db.is_empty() {
-            return Ok(raw(html, include_str!("../../src/welcome.html")));
-        }
-        let k = if db.contains_key(&last) {
-            &last
-        } else if db.contains_key("bCBLdvLw7zI") {
-            "bCBLdvLw7zI"
-        } else {
-            db.keys().next().unwrap()
-        };
-        return Ok(Response::builder()
-            .status(302)
-            .header("location", format!("/edit/{k}"))
-            .body(Body::empty())?);
+        return Ok(ok(json!({"id": if db.contains_key(&last) { last } else { String::new() }})));
     }
     if let Some(k) = path.strip_prefix("/edit/") {
         let p = db.get(k).ok_or("未知工程")?;
         atomic(&s.home.join("last"), k)?;
-        return Ok(raw(html, page(&s, k, p, listing())?));
+        return Ok(raw(html, page(&s, k, p, listing(&s.home, &db, true))?));
     }
     if let Some(k) = path
         .strip_prefix("/media/")
@@ -223,11 +335,33 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V) -> R<Response> {
         .strip_prefix("/api/v1/projects/")
         .and_then(|v| v.split_once('/'))
         .ok_or("未知接口")?;
+    if matches!(op, "rename" | "delete" | "restore") {
+        if get || !ui {
+            return Ok(err(403, "仅限工作台"));
+        }
+        return manage(&s, &mut db, k, op, &b);
+    }
     let p = db.get_mut(k).ok_or("未知工程")?;
     let d = &p.state;
     let rev = &d["rev"];
     Ok(match (get, op) {
         (true, "state") => ok(d.clone()),
+        (true, "cards") => ok(card_snapshot(p)?),
+        (true, "wave") => {
+            let f = s.home.join(format!("{k}.wave"));
+            let peaks: Vec<u8> = if f.exists() {
+                let raw = STANDARD.decode(fs::read_to_string(&f)?.trim())?;
+                let step = (raw.len() / 160).max(1);
+                raw.chunks(step)
+                    .take(160)
+                    .map(|c| c.iter().copied().max().unwrap_or(0))
+                    .collect()
+            } else {
+                vec![]
+            };
+            ok(json!({"peaks":peaks}))
+        }
+        (_, "publication") => publication(&s.home, k, get, &b)?,
         (true, "motion") => ok(json!({"rev":rev,"layers":d["layers"],"code":d["code"]})),
         (true, "status") => {
             let mut live = p.live.clone();
@@ -237,8 +371,8 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V) -> R<Response> {
         (true, "srt") => raw(text, srt(&resolve(p, d)?, true, 0., 86400.)),
         (true, "cues") => ok(json!({"rev":rev,"cues":resolve(p,d)?})),
         (false, "poll") if ui => {
-            p.live = json!({"time":b["time"],"playing":b["playing"],"gpu":b["gpu"],"updated":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64()});
-            ok(json!({"rev":rev,"event":p.event.take()}))
+            p.live = json!({"time":b["time"],"playing":b["playing"],"gpu":b["gpu"],"cards":b["cards"],"cardVersion":b["cardVersion"],"draft":b["draft"],"updated":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64()});
+            ok(json!({"rev":rev,"event":p.event.take(),"cardVersion":card_version(p)}))
         }
         (false, "transport") => {
             if !matches!(b["action"].as_str(), Some("play" | "pause" | "seek")) {
