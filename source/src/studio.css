@@ -82,3 +82,33 @@ body.studio{height:100vh;display:grid;grid-template-rows:54px minmax(370px,1fr) 
 #publication textarea{display:block;color:#e1efff;background:#10161f;border:1px solid #36495f;border-radius:6px;box-sizing:border-box;padding:12px 14px;width:100%;resize:vertical;font:14px/1.7 "Microsoft YaHei UI",sans-serif;height:clamp(130px,24vh,280px)}
 #publication textarea:focus{outline:1px solid #429cf7}
 #publication #pub-pinned{height:clamp(85px,14vh,170px)}
+
+#historyPanel{width:min(970px,95vw);height:min(700px,88vh);padding:0;margin:auto;border:1px solid #37465a;border-radius:10px;color:#dceafa;background:#151d29;font:14px "Microsoft YaHei UI",sans-serif}
+#historyPanel[open]{display:grid;grid-template-rows:auto auto 1fr}
+#historyPanel::backdrop{background:#020813aa}
+#historyPanel .histBar{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid #2e3c4e}
+#historyPanel .histBar span{flex:1;color:#9cc5ec}
+#historyPanel form input{flex:1;padding:9px 12px;background:#0d141f;color:#edf5ff;border:1px solid #354962;border-radius:5px}
+#historyPanel .histBody{display:grid;grid-template-columns:31% 1fr;min-height:0}
+#historyPanel .histList{overflow:auto;border-right:1px solid #354153;padding:10px}
+#historyPanel .histList label{display:block;padding:6px 8px 13px}
+#historyPanel .histList button{display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%;height:auto;padding:11px 10px;margin-bottom:5px;border:1px solid transparent}
+#historyPanel .histList button[aria-pressed=true]{background:#213e61;border-color:#398cf2;color:white}
+#historyPanel small{display:block;color:#9cb9d9;margin-bottom:5px}
+#historyPanel .histDetails{display:grid;grid-template-rows:auto auto 1fr auto;min-width:0;min-height:0;padding:14px}
+#historyPanel .histCompare{display:flex;align-items:center;justify-content:space-between;gap:14px;overflow-wrap:anywhere}
+#historyPanel select{max-width:240px;padding:6px 8px;color:#cae1ff;background:#202c3d}
+#historyPanel .histCols{display:grid;grid-template-columns:1fr 1fr;gap:8px;color:#9bb6d6;margin-top:10px}
+#historyPanel .histDiff{overflow:auto;padding:6px 6px 0 0}
+#historyPanel section{display:block;margin:8px 0 12px;padding:0;background:none;border:none}
+#historyPanel pre{min-width:0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font:13px/1.65 "Microsoft YaHei UI";background:#36252e;color:#ffc3c7;padding:10px;border-radius:4px}
+#historyPanel pre+pre{color:#a9f0d3;background:#163333}
+#historyPanel button:disabled{opacity:.58}
+@media(max-width:1220px){.studio header{gap:5px;padding-inline:4px}.studio #library{max-width:130px}}
+#historyPanel :is(strong,b,label){color:#dceafa}
+#historyPanel button:not(.blue):not([aria-pressed=true]){background:#202c3d;color:#d6e5f9}
+#historyPanel button:not(.blue):not([aria-pressed=true]):hover{background:#2d4563}
+#historyPanel .histList small{font:11px/1.4 "Segoe UI","Microsoft YaHei UI";color:#a2bcd8}
+#historyPanel .histList label input{width:auto;accent-color:#3c94ff}
+#historyPanel .histDetails>.histBar{border-top:1px solid #303e52;border-bottom:none;padding:12px 0 0}
+#historyPanel .histCompare strong{max-height:72px;overflow:auto}

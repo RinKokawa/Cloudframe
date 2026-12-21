@@ -221,17 +221,23 @@ pub fn page(s: &App, k: &str, p: &Project, list: V) -> R<String> {
             1,
         ))
 }
-fn safe(v: &V) -> String {
+pub(crate) fn safe(v: &V) -> String {
     v.to_string().replace('<', "\\u003c")
 }
 pub fn load(home: &Path, dir: &Path) -> R<BTreeMap<String, Project>> {
     let mut db = BTreeMap::new();
+    let local = dir.join("projects.local");
+    let root = if local.is_file() {
+        PathBuf::from(fs::read_to_string(local)?.trim().trim_start_matches('\u{feff}'))
+    } else {
+        dir.parent().ok_or("缺少工程目录")?.to_owned()
+    };
     for (k, name, dur, fps) in [
         ("bCBLdvLw7zI", "二", 5360.048, 60.),
         ("JP2sMx_T1dY", "三", 4975.363, 59.94),
         ("HW49GpWirHc", "四", 6745.5, 60.),
     ] {
-        let folder = dir.parent().unwrap().join(k);
+        let folder = root.join(k);
         let f = folder.join("index.html");
         if !f.exists() {
             continue;

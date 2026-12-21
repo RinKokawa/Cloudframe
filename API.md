@@ -47,3 +47,18 @@ to 仅插值数值，支持 linear、smooth、in、out、back。多个步骤默�
 ## 后续开发
 
 source 目录保留源码与构建脚本。使用 Node.js 24、Rust MSVC 1.95、Visual Studio 2022 C++ 生成工具。关闭新版后在 source 中运行 .\build.ps1。脚本通过 npm ci 安装依赖，执行 TypeScript 检查、Vite 打包和 Cargo release 构建，将 exe 复制回上一级。
+
+## 工程历史 API
+
+以下接口位于 /api/v1/projects/{id} 下，使用同一套本机认证。记录编号只在当前工程内有效。接口写入标为 agent，工作台写入标为 user，模板文件变更标为 external，初次导入标为 system。
+
+| 方法与路径 | 请求 | 结果 |
+| --- | --- | --- |
+| GET /history | 无 | head、rev、entries，按新到旧排序，time 为 Unix 毫秒 |
+| POST /history/snapshot | {"name":"校对完成","head":3,"rev":17} | 创建命名快照，返回新 head 和原 rev |
+| POST /history/diff | {"id":2,"to":4} | changes 含 label、before、after。省略 to 时对比当前记录，图片用内容摘要表示 |
+| POST /history/restore | {"id":2,"head":4,"rev":17} | 新增恢复记录，递增工程及文案的修订号，返回 head、rev |
+
+head 是历史末端记录编号。rev 用于检测编辑冲突。即使工程 rev 相同，发布文案、资料卡和命名快照也可能更新 head。写入前从 GET /history 取两个值，遇到 409 后重新比较，避免覆盖其他人的编辑。恢复会同时更新资料卡模板中的数据和本机文案，不能用于撤销工程删除。
+
+在 yunframe.mjs 的 project(id) 返回值上调用 history()、snapshot(name, head)、diff(id, to) 和 restoreHistory(id, head)。恢复后重新获取 project(id)。

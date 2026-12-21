@@ -27,3 +27,6 @@ Exports/
 .vscode/
 .idea/
 Thumbs.db
+/source/src-tauri/gen/
+*.sqlite3*
+/projects.local

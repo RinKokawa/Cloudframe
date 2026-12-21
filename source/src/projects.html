@@ -253,7 +253,7 @@ function askRemove(id){
  $('#removeTitle').textContent=(p.builtin?'从列表移除':'删除')+'「'+p.name+'」？'
  $('#removeText').textContent=p.builtin
   ?'内置工程只会从列表中移除。工程目录、原片和已保存的编辑都会保留，可以随时恢复。'
-  :'将永久删除本机保存的编辑数据、发布文案、波形和字幕缓存（.json / .bak / .publication / .wave / .cues）。原视频文件不会被删除，但重新导入后不会带回这些修改。'
+  :'将永久删除本机保存的编辑数据、全部历史与快照、发布文案、波形和字幕缓存（.json / .bak / .publication / .history.sqlite3 / .wave / .cues）。原视频文件不会被删除，但重新导入后不会带回这些修改。'
  $('#removeConfirm').hidden=p.builtin
  inp.value=''
  ok.textContent=p.builtin?'从列表移除':'删除工程'
@@ -276,7 +276,7 @@ function askInfo(id){
  const p=find(id)
  if(!p)return
  $('#infoTitle').textContent=p.name
- const rows=[['时长',dur(p.duration)],['帧率',fpsText(p.fps)+' fps'],['字幕',p.cues+' 条'],['最近修改',when(p.updated)],['保存版本','v'+p.rev],['类型',p.builtin?'内置工程':'导入工程'],['工程 ID',p.id],['原片',p.video]]
+ const rows=[['时长',dur(p.duration)],['帧率',fpsText(p.fps)+' fps'],['字幕',p.cues+' 条'],['最近修改',when(p.updated)],['类型',p.builtin?'内置工程':'导入工程'],['工程 ID',p.id],['原片',p.video]]
  $('#infoList').innerHTML=rows.map(r=>'<dt>'+r[0]+'</dt><dd>'+esc(r[1])+'</dd>').join('')
  $('#info').showModal()
 }

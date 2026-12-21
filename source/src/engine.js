@@ -17,7 +17,14 @@ export function startStudio(ui){
   for(let b of document.querySelectorAll('#rail button'))b.classList.toggle('picked',b===btn)
   aside.hidden=btn.dataset.tab!=='subs';el('looks').hidden=btn.dataset.tab!=='looks';el('motionEdit').hidden=btn.dataset.tab!=='motion'
  }
- ui.mount(YF.id,YF.projects.find(p=>p.id===YF.id).name)
+ ui.mount(YF.id,YF.projects.find(p=>p.id===YF.id).name,async()=>{
+  if(renderBusy||drag||box.dataset.modified==='1')throw Error('请先完成导出、拖动或保存 Motion 草稿')
+  v.pause()
+  await flush()
+  while(writing||polling)await new Promise(r=>setTimeout(r,30))
+  if(blocked||pending)throw Error('当前修改尚未保存')
+  return rev
+ })
  el('hub').onclick=()=>{el('address').textContent=location.origin+'/api/v1';el('apiInfo').showModal()}
  el('hideApi').onclick=()=>el('apiInfo').close()
  el('openData').onclick=()=>req('/folder',{});el('openDocs').onclick=()=>req('/docs',{})
@@ -30,7 +37,7 @@ export function startStudio(ui){
  async function flush(){
   if(blocked||writing||!pending)return
   writing=true;pending=false
-  try{const x=await req('state',{...JSON.parse(last),rev});rev=x.rev;status('已保存 · v'+rev)}
+  try{const x=await req('state',{...JSON.parse(last),rev});rev=x.rev;status('已保存')}
   catch(e){blocked=true;status(e.message);toast('未保存，请先备份当前编辑。'+e.message)}
   finally{writing=false;if(pending&&!blocked)flush()}
  }
@@ -98,7 +105,7 @@ export function startStudio(ui){
    }
    if(x.rev!==rev&&!pending&&!writing){
     const fresh=await req('state')
-    if(!pending&&!writing&&box.dataset.modified!=='1'){undo.push(last);redo=[];apply(fresh);rev=fresh.rev;status('Agent 已更新 · v'+rev)}
+    if(!pending&&!writing&&box.dataset.modified!=='1'){undo.push(last);redo=[];apply(fresh);rev=fresh.rev;status('已同步')}
     else status('有新版本，请备份草稿')
    }
    if(x.event){const e=x.event;if(e.action==='seek')seekTo(e.time);else if(e.action==='play')v.play();else v.pause()}
@@ -247,7 +254,7 @@ export function startStudio(ui){
  v.addEventListener('loadedmetadata',()=>{const t=Number(localStorage.getItem(key+'.pos'));if(!location.hash&&t>0&&t<length()-.2)seekTo(t);if(!code&&!box.dataset.modified)box.value=sample();zoomAt(0);tick()})
  setInterval(()=>{if(v.currentTime)localStorage.setItem(key+'.pos',v.currentTime)},2000)
  function animate(){if(!v.paused)tick();requestAnimationFrame(animate)}animate()
- status('本机项目 · v'+rev)
+ status('已保存')
  const outputButton=document.createElement('button');outputButton.className='blue';outputButton.id='videoOut';outputButton.textContent='导出 MP4';el('export').after(outputButton)
  mount(document.body,'<dialog id="renderDialog"><h3>视频导出</h3><p id="exportSpan"></p><p>1080p · H.264 · 原视频帧率 · AAC</p><p>包含原片和 Motion 图层。字幕采用固定描边样式。</p><p>暂不合成资料卡、翻译弹幕、字幕动效和片尾特效。</p><label><input id="withSubs" type="checkbox" checked> 烧录双语字幕</label><p id="exportStat"></p><progress id="exportProgress" max="100" value="0"></progress><div class="bar"><button id="renderRun">开始导出</button><button id="renderStop" hidden>取消任务</button><button id="dest">打开输出目录</button><button id="doneBtn">关闭</button></div></dialog>')
  let job='',renderBusy=false,stopping=false

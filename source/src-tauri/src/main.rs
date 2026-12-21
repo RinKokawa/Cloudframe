@@ -15,6 +15,7 @@ use std::{
     process::Command,
     sync::{Arc, Mutex},
 };
+mod history;
 mod project;
 use project::*;
 mod media;
@@ -25,6 +26,8 @@ struct Project {
     video: PathBuf,
     template: Option<PathBuf>,
     hidden: bool,
+    tracked: bool,
+    history_stamp: Option<String>,
     rows: Vec<V>,
     state: V,
     fps: f64,
@@ -137,13 +140,24 @@ async fn route(s: Arc<App>, req: Request) -> R<Response> {
     };
     tokio::task::spawn_blocking(move || dispatch(s, &path, get, ui, body, &query)).await?
 }
-fn publication(home: &Path, k: &str, get: bool, body: &V) -> R<Response> {
+fn load_publication(home: &Path, k: &str) -> R<V> {
     let path = home.join(format!("{k}.publication.json"));
     let current: V = if path.exists() {
         serde_json::from_slice(&fs::read(&path)?)?
     } else {
         json!({"rev":0,"description":"","pinned":""})
     };
+    Ok(current)
+}
+fn publication(
+    home: &Path,
+    k: &str,
+    p: &mut Project,
+    ui: bool,
+    get: bool,
+    body: &V,
+) -> R<Response> {
+    let current = load_publication(home, k)?;
     if get {
         return Ok(ok(current));
     }
@@ -161,10 +175,7 @@ fn publication(home: &Path, k: &str, get: bool, body: &V) -> R<Response> {
         }
     }
     next["rev"] = json!(current["rev"].as_u64().ok_or("版本无效")? + 1);
-    if path.exists() {
-        fs::copy(&path, path.with_extension("bak"))?;
-    }
-    atomic(&path, serde_json::to_vec(&next)?)?;
+    history::save(home, k, p, ui, "publication", &next, "编辑发布文案")?;
     Ok(ok(next))
 }
 
@@ -225,7 +236,11 @@ fn manage(s: &App, db: &mut BTreeMap<String, Project>, k: &str, op: &str, b: &V)
                 return Ok(ok(json!({"id":k,"hidden":true})));
             }
             db.remove(k);
-            if ov.as_object_mut().map(|m| m.remove(k).is_some()).unwrap_or(false) {
+            if ov
+                .as_object_mut()
+                .map(|m| m.remove(k).is_some())
+                .unwrap_or(false)
+            {
                 save_overrides(&s.home, &ov)?;
             }
             save_library(&s.home, db)?;
@@ -234,6 +249,8 @@ fn manage(s: &App, db: &mut BTreeMap<String, Project>, k: &str, op: &str, b: &V)
                 "bak",
                 "publication.json",
                 "publication.bak",
+                "history.sqlite3",
+                "history.sqlite3-journal",
                 "wave",
                 "cues",
             ] {
@@ -263,9 +280,7 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
     let html = "text/html; charset=utf-8";
     let text = "text/plain; charset=utf-8";
     match path {
-        "/" | "/projects" => {
-            return Ok(raw(html, include_str!("../../src/projects.html")))
-        }
+        "/" | "/projects" => return Ok(raw(html, include_str!("../../src/projects.html"))),
         "/studio.js" => {
             return Ok(raw(
                 "text/javascript; charset=utf-8",
@@ -315,10 +330,14 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
     }
     if path == "/api/v1/last" {
         let last = fs::read_to_string(s.home.join("last")).unwrap_or_default();
-        return Ok(ok(json!({"id": if db.contains_key(&last) { last } else { String::new() }})));
+        return Ok(ok(
+            json!({"id": if db.contains_key(&last) { last } else { String::new() }}),
+        ));
     }
     if let Some(k) = path.strip_prefix("/edit/") {
-        let p = db.get(k).ok_or("未知工程")?;
+        let p = db.get_mut(k).ok_or("未知工程")?;
+        history::sync(&s.home, k, p)?;
+        let p = &db[k];
         atomic(&s.home.join("last"), k)?;
         return Ok(raw(html, page(&s, k, p, listing(&s.home, &db, true))?));
     }
@@ -342,6 +361,12 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
         return manage(&s, &mut db, k, op, &b);
     }
     let p = db.get_mut(k).ok_or("未知工程")?;
+    if op == "history" || op.starts_with("history/") {
+        return history::handle_history(&s, k, p, ui, op, get, &b);
+    }
+    if !p.tracked || (matches!(op, "poll" | "cards") && card_version(p) != p.history_stamp) {
+        history::sync(&s.home, k, p)?;
+    }
     let d = &p.state;
     let rev = &d["rev"];
     Ok(match (get, op) {
@@ -361,7 +386,7 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
             };
             ok(json!({"peaks":peaks}))
         }
-        (_, "publication") => publication(&s.home, k, get, &b)?,
+        (_, "publication") => publication(&s.home, k, p, ui, get, &b)?,
         (true, "motion") => ok(json!({"rev":rev,"layers":d["layers"],"code":d["code"]})),
         (true, "status") => {
             let mut live = p.live.clone();
@@ -416,12 +441,21 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
             }
             check(p, &next)?;
             next["rev"] = json!(rev.as_u64().unwrap() + 1);
-            let file = s.home.join(format!("{k}.json"));
-            if file.exists() {
-                fs::copy(&file, file.with_extension("bak"))?;
-            }
-            atomic(&file, serde_json::to_vec(&next)?)?;
-            p.state = next;
+            let label = match op {
+                "cues" => format!("编辑字幕 · {} 条", b["changes"].as_array().unwrap().len()),
+                _ if next["layers"] != d["layers"] || next["code"] != d["code"] => {
+                    "编辑 Motion".into()
+                }
+                _ if next["cut"] != d["cut"] => "调整剪辑区间".into(),
+                _ if next["edit"]["times"] != d["edit"]["times"] => "调整字幕时间".into(),
+                _ if next["edit"]["edits"] != d["edit"]["edits"]
+                    || next["edit"]["zh"] != d["edit"]["zh"] =>
+                {
+                    "编辑字幕".into()
+                }
+                _ => "调整特效与设置".into(),
+            };
+            history::save(&s.home, k, p, ui, op, &next, &label)?;
             ok(json!({"rev":p.state["rev"]}))
         }
         _ => err(404, "接口不存在"),

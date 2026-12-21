@@ -5,6 +5,8 @@ edition="2021"
 [build-dependencies]
 tauri-build = "2"
 [dependencies]
+rusqlite={version='0.37',features=['bundled']}
+sha2='0.11'
 tauri = "2"
 axum="0.8"
 tokio={version="1",features=["full"]}
