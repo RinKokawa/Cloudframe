@@ -1,0 +1,1 @@
+{"compilerOptions":{"target":"ES2022","moduleResolution":"bundler","module":"ESNext","allowJs":true,"jsx":"react-jsx","strict":true,"types":["@webgpu/types"],"skipLibCheck":true},"include":["src/main.tsx"]}
