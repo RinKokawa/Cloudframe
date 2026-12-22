@@ -1,4 +1,4 @@
-import {project,projects} from './yunframe.mjs'
+import {project,projects} from './cloudframe.mjs'
 const list=await projects()
 console.table(list)
 if(!process.argv[2])process.exit(0)
