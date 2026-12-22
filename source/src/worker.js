@@ -4,6 +4,7 @@ self.onmessage=({data:{code,time,cues}})=>{
  const cue=i=>{const c=cues[i-1];if(!c)throw Error('字幕序号超出范围');return c}
  const build=type=>(props={},...steps)=>{
   let {start=time,duration=3,...style}=props
+  if(type==='card'&&(!/^Assets\/(Videos|Images)\/[^/]+$/.test(style.asset)||!(style.width>0&&style.height>0)))throw Error('资料卡需要工程内素材 asset、宽度 width 和高度 height')
   let frames=[],cursor=0
   function play(step,offset){
    if(Array.isArray(step)){let p=offset;for(const s of step)p=play(s,p);return p}
@@ -16,7 +17,7 @@ self.onmessage=({data:{code,time,cues}})=>{
   if(!Number.isFinite(start)||start<0||duration<=0||!Number.isFinite(duration))throw Error('图层时间无效')
   layers.push({type,start,end:start+Math.max(cursor,duration),style,frames})
  }
- const api={text:build('text'),rect:build('rect'),circle:build('circle'),line:build('line'),cue,time,wait:sec=>({sec}),to:(sec,to,ease='smooth')=>({sec,to,ease}),parallel:(...parallel)=>({parallel})}
+ const api={card:build('card'),text:build('text'),rect:build('rect'),circle:build('circle'),line:build('line'),cue,time,wait:sec=>({sec}),to:(sec,to,ease='smooth')=>({sec,to,ease}),parallel:(...parallel)=>({parallel})}
  try{new Function(...Object.keys(api),'"use strict";\n'+code)(...Object.values(api));postMessage({layers})}
  catch(e){postMessage({error:e.message})}
 }

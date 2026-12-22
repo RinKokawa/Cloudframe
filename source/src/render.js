@@ -1,0 +1,227 @@
+const limit = (x, a, b) => Math.max(a, Math.min(b, x))
+const ease = (x, m) =>
+  m === 'linear'
+    ? x
+    : m === 'in'
+      ? x ** 3
+      : m === 'out'
+        ? 1 - (1 - x) ** 3
+        : m === 'back'
+          ? 1 + 2.70158 * (x - 1) ** 3 + 1.70158 * (x - 1) ** 2
+          : x * x * (3 - 2 * x)
+const resources = new WeakMap()
+function resource(layer, project) {
+  let entry = resources.get(layer)
+  if (entry) return entry
+  const file = layer.style.asset,
+    video = file.startsWith('Assets/Videos/')
+  const node = video ? document.createElement('video') : new Image()
+  if (video) {
+    node.muted = true
+    node.preload = 'auto'
+    node.playsInline = true
+  }
+  const ready = new Promise((resolve) => {
+    node[video ? 'onloadeddata' : 'onload'] = () => resolve(true)
+    node.onerror = () => resolve(false)
+  })
+  node.src = '/media/' + encodeURIComponent(project) + '/asset?file=' + encodeURIComponent(file)
+  entry = { node, ready, video }
+  resources.set(layer, entry)
+  return entry
+}
+function videoTime(layer, t, node) {
+  return Math.max(0, Math.min(node.duration - 0.001, t - layer.start + (layer.style.offset || 0)))
+}
+export async function paintExport(layers, t, ctx, canvas, project) {
+  await Promise.all(
+    layers
+      .filter((l) => l.type === 'card' && t >= l.start && t < l.end)
+      .map(async (layer) => {
+        const { node, ready, video } = resource(layer, project)
+        if (!(await ready)) throw Error('无法读取资料卡素材 ' + layer.style.asset)
+        if (!video) return
+        node.pause()
+        const target = videoTime(layer, t, node)
+        if (Math.abs(target - node.currentTime) < 0.001 && !node.seeking) return
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            node.onseeked = null
+            reject(Error('视频资料卡定位超时'))
+          }, 8000)
+          node.onseeked = () => {
+            clearTimeout(timer)
+            node.onseeked = null
+            resolve()
+          }
+          node.currentTime = target
+        })
+      }),
+  )
+  ctx.clearRect(0, 0, 1920, 1080)
+  paint(layers, t, ctx, canvas, project)
+}
+export function paint(layers, t, ctx, mc, project, player, repaint) {
+  for (const l of layers) {
+    if (!(t >= l.start && t < l.end)) {
+      if (l.type === 'card' && resources.get(l)?.video) resources.get(l).node.pause()
+      continue
+    }
+    mc.hidden = false
+    const p = {
+      x: 960,
+      y: 540,
+      scale: 1,
+      rotate: 0,
+      opacity: 1,
+      width: 400,
+      height: 100,
+      size: 68,
+      color: '#fff',
+      ...l.style,
+    }
+    for (const f of l.frames || []) {
+      const a = t - l.start - f.at
+      if (a < 0) continue
+      const k = ease(limit(a / (f.sec || 0.00001), 0, 1), f.ease)
+      for (const [name, to] of Object.entries(f.to))
+        if (typeof to === 'number') p[name] = (p[name] ?? 0) * (1 - k) + to * k
+    }
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    ctx.rotate((p.rotate * Math.PI) / 180)
+    ctx.scale(p.scale, p.scale)
+    ctx.globalAlpha = limit(p.opacity, 0, 1)
+    ctx.fillStyle = p.color
+    ctx.shadowColor = p.glow || 'transparent'
+    ctx.shadowBlur = limit(p.blur || 0, 0, 100)
+    ctx.beginPath()
+    if (l.type === 'card') {
+      const item = resource(l, project),
+        n = item.node
+      if (player && !item.bound) {
+        item.bound = true
+        item.ready.then((ok) => {
+          if (ok) repaint()
+        })
+        if (item.video) n.onseeked = repaint
+      }
+      if (item.video && player && n.readyState >= 2) {
+        const at = videoTime(l, t, n)
+        if (!n.seeking && Math.abs(at - n.currentTime) > (player.paused ? 0.02 : 0.13))
+          n.currentTime = at
+        if (player.paused || at >= n.duration - 0.002) n.pause()
+        else {
+          n.playbackRate = player.playbackRate
+          if (n.paused) n.play().catch(() => {})
+        }
+      }
+      const w = n.videoWidth || n.naturalWidth,
+        h = n.videoHeight || n.naturalHeight
+      if (w && h && (!item.video || n.readyState >= 2)) {
+        const r =
+          p.fit === 'cover' ? Math.max(p.width / w, p.height / h) : Math.min(p.width / w, p.height / h)
+        ctx.roundRect(-p.width / 2, -p.height / 2, p.width, p.height, p.radius || 0)
+        ctx.save()
+        ctx.clip()
+        ctx.drawImage(n, (-w * r) / 2, (-h * r) / 2, w * r, h * r)
+        ctx.restore()
+        if (p.title) {
+          ctx.fillStyle = '#10243de8'
+          ctx.fillRect(-p.width / 2, p.height / 2 - 60, p.width, 60)
+          ctx.textAlign = 'center'
+          ctx.fillStyle = p.color
+          ctx.font = 'bold 30px "Microsoft YaHei"'
+          ctx.fillText(p.title, 0, p.height / 2 - 20, p.width - 24)
+        }
+      }
+    } else if (l.type === 'text') {
+      ctx.font = (p.weight || 700) + ' ' + p.size + 'px "Microsoft YaHei UI",sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      if (p.stroke) {
+        ctx.strokeStyle = p.stroke
+        ctx.lineWidth = p.outline || 6
+        ctx.lineJoin = 'round'
+        ctx.strokeText(String(p.text || ''), 0, 0)
+      }
+      ctx.fillText(String(p.text || ''), 0, 0)
+    } else if (l.type === 'circle') {
+      ctx.arc(0, 0, Math.abs(p.radius || 50), 0, Math.PI * 2)
+      ctx.fill()
+    } else {
+      const h = l.type === 'line' ? p.thickness || 4 : p.height
+      ctx.roundRect(-p.width / 2, -h / 2, p.width, h, Math.max(0, p.radius || 0))
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+}
+
+export function frameTimes(items, a, b) {
+  const frames = new Set([0])
+  for (const l of items) {
+    const add = (x) => {
+      if (x >= a && x < b) frames.add(Math.round((x - a) * 60))
+    }
+    add(l.start)
+    add(l.end)
+    if (l.type === 'card' && l.style.asset.startsWith('Assets/Videos/')) {
+      for (let i = Math.max(0, Math.ceil((l.start - a) * 60)); i < Math.min(l.end - a, b - a) * 60; i++)
+        frames.add(i)
+    }
+    for (const f of l.frames || []) {
+      const begin = l.start + f.at,
+        finish = begin + f.sec
+      for (let k = Math.max(0, Math.ceil((begin - a) * 60)); k < Math.min(b - a, finish - a) * 60; k++)
+        frames.add(k)
+      add(finish)
+    }
+  }
+  return [...frames].sort((u, v) => u - v)
+}
+export function listen(ready, activate) {
+  async function send(body) {
+    const r = await fetch('/agent-work', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!r.ok) throw Error('work')
+    return r.json()
+  }
+  async function poll() {
+    let id, index
+    try {
+      const work = await send({ op: 'poll', ready: ready() })
+      if (work?.activate && ready()) activate(work.activate)
+      if (!work?.id) return
+      id = work.id
+      index = work.offset
+      const { layers, a, b } = work
+      const times = frameTimes(
+        layers.filter((l) => l.end > a && l.start < b),
+        a,
+        b,
+      )
+      const canvas = document.createElement('canvas')
+      canvas.width = work.settings.width
+      canvas.height = work.settings.height
+      const ctx = canvas.getContext('2d')
+      ctx.scale(canvas.width/1920,canvas.height/1080)
+      for (; index < times.length; index++) {
+        ctx.clearRect(0, 0, 1920, 1080)
+        const t = times[index] / 60
+        await paintExport(layers, a + t, ctx, canvas, work.project)
+        if (!(await send({ op: 'frame', id, index, t, png: canvas.toDataURL().split(',')[1] }))?.ok)
+          return
+      }
+      await send({ op: 'finish', id, index })
+    } catch {
+      if (id) await send({ op: 'fail', id, index }).catch(() => {})
+    } finally {
+      setTimeout(poll, 850)
+    }
+  }
+  setTimeout(poll, 450)
+}
