@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><title>云帧 Studio</title>
+<!doctype html><meta charset=utf-8><title>Cloudframe</title>
 <style>body{background:#111620;color:#ccdcee;display:grid;place-items:center;height:90vh;font:16px Microsoft YaHei UI}article{padding:50px;border-radius:16px;border:1px solid #334259;background:#1a2230}small{color:#78c7ff;letter-spacing:4px}button{border:0;border-radius:6px;padding:14px 22px;background:#3789ef;color:white;font-size:15px;cursor:pointer}</style>
 <article><small>云帧　STUDIO</small><h1>新建剪辑工程</h1><p>选择本地 MP4，再选择可选的 SRT 字幕。</p><button>＋ 导入视频</button><p id="note"></p></article>
 <script>document.querySelector('button').onclick=async function(){this.disabled=true;note.textContent='正在导入素材…';try{let r=await fetch('/import',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});let d=await r.json();if(d.id)location.href='/edit/'+d.id;else note.textContent=d.error||''}catch{note.textContent='请检查 FFmpeg 和本机服务。'}finally{this.disabled=false}}</script>
