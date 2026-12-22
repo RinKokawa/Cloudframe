@@ -7,5 +7,5 @@ try {
     if ($LASTEXITCODE) { throw 'Frontend build failed' }
     cargo build --locked --manifest-path src-tauri/Cargo.toml --release
     if ($LASTEXITCODE) { throw 'Native build failed' }
-    Copy-Item -LiteralPath src-tauri/target/release/yunframe.exe -Destination ../Yunframe.exe
+    Copy-Item -LiteralPath src-tauri/target/release/Cloudframe.exe -Destination ../Cloudframe.exe
 } finally { Pop-Location }

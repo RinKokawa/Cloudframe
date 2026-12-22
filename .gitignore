@@ -30,3 +30,4 @@ Thumbs.db
 /source/src-tauri/gen/
 *.sqlite3*
 /projects.local
+/.local-backups/

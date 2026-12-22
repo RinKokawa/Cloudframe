@@ -1,1 +1,17 @@
-{"productName": "Yunframe Studio", "version": "0.2.0", "identifier": "app.yunframe.studio", "build": {"frontendDist": "../dist"}, "app": {"windows": []}, "bundle": {"active": false, "icon": ["icon.ico"]}}
+{
+  "productName": "Cloudframe",
+  "version": "0.8.1",
+  "identifier": "studio.tissue.cloudframe",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": []
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icon.ico"
+    ]
+  }
+}
