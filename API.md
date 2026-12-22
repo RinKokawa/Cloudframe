@@ -1,22 +1,23 @@
-# 云帧 Studio 0.2 · Windows 本机版
+# Cloudframe 0.8 · Windows 本机版
 
-双击 Yunframe.exe 即可启动，先进入工程列表页。保持「云帧2」文件夹与三个视频工程目录同级。桌面窗口由 Tauri 2 和系统 WebView2 提供，Rust 负责工程、HTTP API、媒体分段读取和导出调度。运行需要 Windows x64、WebView2 和 Path 中的 ffmpeg、ffprobe。导入时通过 Windows PowerShell 弹出文件对话框。首次启动会复制旧版本地工程，之后两版各自保存。压缩包不含原片或个人工程。
+双击 Cloudframe.exe 即可启动，先进入工作台。通过「打开工程」选择 .cloudframe 文件，也可用程序旁的 projects.local 指定扫描根目录（扫描本层和一级子目录）。桌面窗口由 Tauri 2 和系统 WebView2 提供，Rust 负责工程、HTTP API、媒体分段读取和导出调度。安装版内置 FFmpeg 和 FFprobe，需 Windows x64 与 WebView2。开发版从 PATH 查找媒体工具。导入时通过 Windows PowerShell 弹出文件对话框。压缩包不含原片或个人工程。
 
 React 和 TypeScript 构建时间轴工具栏、画布容器和上下文菜单。旧字幕编辑器、资料卡、预览和 Motion 仍复用 JavaScript。WebGPU 批量绘制轨道、片段和波形，失去设备后自动切换 Canvas 2D。时间刻度文字与 Motion 使用 Canvas 2D。
 
 ## 剪辑
 
-- 启动后进入工程列表页：搜索、排序（最近修改 / 名称 / 时长）、网格或列表视图。点击工程进入编辑器，左上角「工程列表」返回，旁边的下拉框仍可直接切换。也可以导入本地 H.264 MP4 和 UTF-8 SRT。导入时选双语 SRT 用中文在上、原文在下的格式。原片保留在原路径，移动后需重新导入。取消选择 SRT 可试做纯动效，先关闭字幕，导出时取消烧录。
+- 启动后进入工作台。点击「继续剪辑」恢复本机播放位置，点击动态可查看对应工程的历史记录。点击「新建工程」选择原片、可选的 UTF-8 SRT 和父目录。双语字幕每条中文在上，原文在下。原片保留在原位置，移动后需更新 .cloudframe 的 video 路径。
+- 「全部工程」支持搜索、筛选、排序、网格和列表。点击星标收藏，点击状态标签设置阶段，右键可重命名、查看信息或移除。编辑器左上角云帧标志返回工作台。「Agent」提供接口信息、示例和文档目录。「本机与输出」提供数据目录、最近输出和上次工程的输出目录。
 - 工程菜单（右上角 ⋯）可以重命名、查看工程信息、删除。删除导入的工程会移除本机保存的编辑数据、发布文案、波形和字幕缓存，不会删除原视频。删除内置工程只是从列表移除，工程目录和已保存的编辑都保留，列表底部可以恢复。
 - 底部依次显示动效、资料卡、字幕、音频。滚轮平移，Ctrl + 滚轮缩放。缩放到 160 秒以内可移动字幕，拖两端改区间，右键字幕列表中的句子或时间轴字幕块可对轴、跳转、选取区间、复制双语字幕。双击直接进入波形对轴。可用 Ctrl+Z / Ctrl+Y 撤销和重做本次会话的工程修改。
 - I / O 标记导出区间，逗号和句号按帧查看。未选区间时导出全片。SRT 始终按整条时间轴导出。
 - Motion 中的示例是草稿。Ctrl + Enter 编译、保存并预览。切换工程前先运行或导出脚本。无法撤销的丢失风险可通过备份整个数据目录降低。旧网页里仅在浏览器中保存的修改需用齿轮按钮导出项目备份，并在这里导入。
-- 导出 MP4 使用 1920×1080、H.264、AAC，优先使用 NVENC，失败后尝试 libx264。支持原片、Motion 和可选的固定样式双语字幕。资料卡、网页弹幕和字幕样式、片尾特效目前只在工作台预览。请先导出几秒测试，不要直接用来替代周年成片。动效较长时会生成临时透明 PNG，需要额外空间。
-- 数据在 %LOCALAPPDATA%\YunframeStudio2 下。每个项目有独立 JSON，上一版保存在 .bak。Exports 是视频输出目录。关闭窗口时 API 同时退出。如正在导出，请先等待完成或取消任务。
+- 导出 MP4 使用工程规格、H.264、AAC，优先使用 NVENC，失败后尝试 libx264。支持主轨、Motion 资料卡和可选双语字幕，字幕动画为近似效果。旧版资料卡、网页弹幕和片尾特效目前只在工作台预览。请先导出几秒测试，不要直接用来替代周年成片。动效较长时会生成临时透明 PNG，需要额外空间。
+- 新工程的时间线、素材、发布文案和 .cloudframe/history.sqlite3 都在工程目录。%LOCALAPPDATA%\Cloudframe 保存令牌、最近工程索引和旧版工程数据。Exports 是视频输出目录。关闭窗口时 API 同时退出。如正在导出，请先等待完成或取消任务。
 
 ## JavaScript 场景
 
-画布为 1920 × 1080，位置按中心点给出，时间为秒。text、rect、circle、line 每次调用创建一层，后写的在上。style 可包含 x、y、scale、rotate（度）、opacity、color、size、width、height、radius、thickness、stroke、outline、glow、blur。cue(n) 按 1 起始读取字幕，返回 start、end、zh、original。time 是编译时的播放位置。字幕修改后需重新运行依赖 cue 的脚本。
+逻辑坐标为 1920 × 1080，位置按中心点给出，时间为秒。text、rect、circle、line 每次调用创建一层，后写的在上。style 可包含 x、y、scale、rotate（度）、opacity、color、size、width、height、radius、thickness、stroke、outline、glow、blur。cue(n) 按 1 起始读取字幕，返回 start、end、zh、original。time 是编译时的播放位置。字幕修改后需重新运行依赖 cue 的脚本。
 
 ```js
 const start = cue(1).start
@@ -27,17 +28,48 @@ text({start, duration: 3, text: '晚安', x: 960, y: 200, opacity: 0, scale: .5}
 
 to 仅插值数值，支持 linear、smooth、in、out、back。多个步骤默认依次执行，parallel 让它们同时开始。层时长取 duration 和所有步骤完成时间的较大值。脚本在独立 Worker 中运行，2 秒超时，最多 300 层。请只运行自己信任的代码。不直接运行 React、Remotion 或 Motion Canvas 项目。
 
+## 用 Agent 制作视频
+
+在安装目录用 Node.js 运行以下 ES 模块，替换为实际路径。已有视频可将 mode 改为 video，传入 video 和可选 srt 绝对路径，省略 duration。blank 和 motion 使用 30 fps 黑色底片。素材复制不自动上轨。
+
+```js
+import { capabilities, createProject, project, waitForJob } from './cloudframe.mjs'
+if ((await capabilities()).access !== 'edit') throw Error('请启用读写权限')
+const { id } = await createProject({ directory:'D:/Video', name:'片头', mode:'motion', duration:4 })
+const editor = await project(id)
+await editor.scene(({text}) => {
+  text({text:'Cloudframe',start:0,duration:3})
+})
+const updated = await project(id) // 写入后重新取版本
+const {jobId} = await updated.exportVideo()
+const job = await waitForJob(jobId)
+if (job.status !== 'completed') throw Error(job.error || job.status)
+console.log(job.output)
+```
+
+导出到工程 Exports 目录，按工程规格编码 H.264，带原片音频、可选双语字幕与 Motion，不含旧版资料卡和弹幕。导出期间保持应用运行，Motion 需要工作台或编辑页在线。手动切换工程使用 activate()，已有工程通过 openProject(绝对路径) 注册。getJob 和 cancelJob 接收 jobId，任务状态只保留到退出。
+
 ## Agent 接口
 
-仅监听 http://127.0.0.1:18762。请确保该端口未被占用。请求头使用 Authorization: Bearer 加上本机 %LOCALAPPDATA%\YunframeStudio2\agent.token 的文本。不要把令牌放进聊天或代码仓库。同一 Windows 用户下的程序可以读取令牌。请勿转发到公网。
+在工作台左侧选「Agent」，或用 `Cloudframe.exe --agent` 直接进入。以下入口随程序提供，离线可用。
 
-- GET /health 无需认证。GET /api/v1/projects 列出可见项目，每项包含 id、name、rev、duration、fps、cues、builtin、hidden、updated、video、wave。加 ?all=1 会连同已从列表移除的内置工程一起返回。GET /api/v1/last 返回最近打开的工程 id。以下路径统一加前缀 /api/v1/projects/{id}。
+- [Swagger UI](http://127.0.0.1:18762/docs) 可按分组查阅和调试。点击 Authorize，只粘贴令牌正文，刷新即清除。建议先选只读，执行 listProjects 核对目标。写操作会影响真实工程。
+- [OpenAPI 3.1](http://127.0.0.1:18762/openapi.json) 供工具读取。每个操作都有 operationId 和 x-agent，标注所需权限、版本字段、历史记录和播放窗口要求。
+- [Agent 指南](http://127.0.0.1:18762/llms.txt) 介绍调用顺序、时间单位和冲突处理。写入前读取对应版本，遇到 409 先比较差异。
+
+本机授权默认读写，可切换为只读或关闭，重启后保留。设置适用于所有使用本机令牌的调用，包括 Swagger 调试，不影响桌面剪辑。公开文档和健康检查无需令牌。最近调用只保留本次运行的 100 条操作摘要，不保存令牌或正文。
+
+
+仅监听 http://127.0.0.1:18762。请确保该端口未被占用。请求头使用 Authorization: Bearer 加上本机 %LOCALAPPDATA%\Cloudframe\agent.token 的文本。不要把令牌放进聊天或代码仓库。同一 Windows 用户下的程序可以读取令牌。请勿转发到公网。
+
+- GET /health 无需认证。GET /api/v1/projects 列出可见项目，每项包含 id、name、rev、duration、fps、cues、builtin、hidden、updated、video、wave、manifest、offline。manifest 为工程入口路径，旧版工程返回 null。加 ?all=1 会连同已从列表移除的工程一起返回。GET /api/v1/last 返回最近打开的工程 id。以下路径统一加前缀 /api/v1/projects/{id}。
 - GET /wave 返回最多 160 个波形峰值（0–255），供列表页绘制缩略图，没有波形文件时返回空数组。
-- POST /rename、POST /delete、POST /restore 只接受工作台窗口的请求，令牌调用返回 403。rename 提交 {"name":"新名称"}，名称为 1–80 个字符。delete 对导入工程返回 {"deleted":true}，对内置工程返回 {"hidden":true}。restore 把移除的内置工程放回列表。
+- GET /api/v1/home 返回本机概览：projects、hidden、cues、edits、bytes、exports（最近 5 个输出文件的名称、大小和时间）、exportsTotal、api、dataDir、tokenPath、version。列表页顶部的概览条用它。
+- POST /rename、POST /delete、POST /restore 只接受工作台窗口的请求，令牌调用返回 403。rename 提交 {"name":"新名称"}，名称为 1–80 个字符。delete 对旧版导入工程返回 {"deleted":true}，对 .cloudframe 和内置工程返回 {"hidden":true}。restore 把移除的工程放回列表。
 - GET /status 查询最近一次打开窗口的播放状态，updated 为 Unix 时间。POST /transport 提交 {"action":"seek","time":66} 或 play、pause，需已打开对应工程。只保留最近一条未处理命令。
 - GET /cues 返回 rev 和 [[起始秒,结束秒,原文,中文], ...]。POST /cues 例如 {"rev":0,"changes":[{"id":1,"zh":"晚上好","original":"こんばんは","ms":[60320,61760]}]}。序号从 1 开始，ms 的两个值均为毫秒。仅提交需要更改的字段。GET /srt 获取完整双语 SRT。
 - GET /publication 读取发布文案。POST /publication 提交文案自己的 rev 和 description（视频简介）、pinned（置顶评论），未提交的字段保持原样。文案按工程在本机保存，不会发布到外部平台。
-- GET /motion 读取编译后的动效。PUT /motion 或 POST /motion 全量替换，例如 {"rev":0,"code":"","layers":[{"type":"text","start":1,"end":4,"style":{"text":"标题","opacity":0},"frames":[{"at":0,"sec":0.5,"to":{"opacity":1},"ease":"out"}]}]}。at 为相对图层开头的秒数。code 是编辑器源码，接口不会在本机自动执行任意脚本。请使用配套模块同时提交代码和编译结果。
+- GET /motion 读取编译后的动效。POST /motion 全量替换，例如 {"rev":0,"code":"","layers":[{"type":"text","start":1,"end":4,"style":{"text":"标题","opacity":0},"frames":[{"at":0,"sec":0.5,"to":{"opacity":1},"ease":"out"}]}]}。at 为相对图层开头的秒数。code 是编辑器源码，接口不会在本机自动执行任意脚本。请使用配套模块同时提交代码和编译结果。
 - GET /state 获取完整工程数据。写操作必须使用最新 rev，收到 409 后请重新读取并检查差异，不要盲目覆盖。
 
 ## Node.js 调用
@@ -56,9 +88,60 @@ source 目录保留源码与构建脚本。使用 Node.js 24、Rust MSVC 1.95、
 | --- | --- | --- |
 | GET /history | 无 | head、rev、entries，按新到旧排序，time 为 Unix 毫秒 |
 | POST /history/snapshot | {"name":"校对完成","head":3,"rev":17} | 创建命名快照，返回新 head 和原 rev |
-| POST /history/diff | {"id":2,"to":4} | changes 含 label、before、after。省略 to 时对比当前记录，图片用内容摘要表示 |
+| POST /history/diff | {"id":2,"to":4} | changes 含 label、before、after。省略 to 时对比当前记录，新工程按图片引用路径比较 |
 | POST /history/restore | {"id":2,"head":4,"rev":17} | 新增恢复记录，递增工程及文案的修订号，返回 head、rev |
 
 head 是历史末端记录编号。rev 用于检测编辑冲突。即使工程 rev 相同，发布文案、资料卡和命名快照也可能更新 head。写入前从 GET /history 取两个值，遇到 409 后重新比较，避免覆盖其他人的编辑。恢复会同时更新资料卡模板中的数据和本机文案，不能用于撤销工程删除。
 
-在 yunframe.mjs 的 project(id) 返回值上调用 history()、snapshot(name, head)、diff(id, to) 和 restoreHistory(id, head)。恢复后重新获取 project(id)。
+在 cloudframe.mjs 的 project(id) 返回值上调用 history()、snapshot(name, head)、diff(id, to) 和 restoreHistory(id, head)。恢复后重新获取 project(id)。
+
+
+## 资料卡图片（.cloudframe 工程）
+
+以下路径统一加前缀 /api/v1/projects/{id}。GET /card-images 返回 version 和 images（图片键到文件路径的映射）。GET /cards 仍会为预览临时读取图片并返回 data URI。
+
+POST /card-image 使用 GET /card-images 返回的 version。示例请求如下。
+
+~~~json
+{"version":"替换为实际版本","key":"cover","path":"D:/Pictures/cover.png","mode":"copy"}
+~~~
+
+默认 copy 将图片按内容去重后写入 Assets/Images。link 保留本机绝对路径。支持 PNG、JPEG、WebP、GIF、SVG，单张最大 32 MiB。版本冲突返回 409。相同图片键的全部资料卡会同步替换。新增键后还需要在卡片数据中使用该键。
+
+历史只记录引用，恢复时不会复原被覆盖的外部文件。搬迁工程请保留整个 Assets 目录，包括仅供旧版本使用的图片。外链失效后可在资料卡缩略图上右键重新选择。
+
+## 工作台接口
+
+- GET /api/v1/dashboard 按可见工程 ID 返回状态、收藏、资料卡与图层数量、历史库大小及每个工程最近 12 条历史摘要。时间为 Unix 毫秒。
+- POST /api/v1/projects/{id}/organize 接受部分更新，例如 {"status":"校对中","favorite":true}。状态最多 16 个字符，空字符串清空。新工程写入 .cloudframe，旧工程保存在本机。整理操作不改变剪辑修订号和工程历史。
+- GET /api/v1/projects/{id}/thumbnail 优先读取 Assets/cover.jpg 或 Assets/cover.png，否则用 FFmpeg 截取原片。传入 ?t=123.4 按秒获取原片预览帧。缓存保留默认缩略图与最近一张指定时间的预览帧。
+
+## 主视频与 Motion 资料卡
+
+- 在编辑页点「主视频」导入素材、追加片段，设置入点和出点并排序。应用后生成 1080p30 播放缓存，字幕和 Motion 保持原时间码。保留工程 Cache 内的主轨文件以便恢复历史。
+- Agent 先 importAsset，读取 getSequence，再 setSequence 提交 rev 和 clips 数组。每段使用 asset、start、end，时间按素材秒数计算，@source 代表原片。clips 传 null 恢复原片。Node SDK 使用 getSequence() 和 setSequence(clips)，写入后重新获取 project。
+- 通过「＋ 资料卡」插入图片或静音视频。脚本示例 `card({asset:'Assets/Videos/demo.mp4',start:0,duration:2,offset:0,x:320,y:540,width:480,height:270})`。replaceMotion 全量写入时保留需要的 manual 图层。
+- 右键字幕选择「单句样式」。updateSubtitles 的 changes 可传 `{"id":1,"style":{"x":50,"bottom":12,"size":110,"color":"#ffffff","anim":"rise","outFx":"fade","outMs":200}}`。部分字段合并，style 传 null 恢复全片样式。
+
+## 0.8 多轨、章节和导出
+
+- 在现有工程先 GET /api/v1/projects/{id}/timeline。返回 rev、settings、tracks、chapters、muteSource、hideSource、background 和 duration。主视频、基础字幕和原有 Motion 脚本仍用 sequence、cues、motion 管理。不要手改清单或重新生成底片。
+- 在同一工程下 POST /batch 提交 rev 和要修改的字段，省略 duration。tracks 和 chapters 各自全量替换，先保留已有条目。settings 按字段合并。也可分别 POST /tracks、/chapters、/settings。提交成功产生一条历史。409 时重新读取，保留他人修改。
+- 创建工程时也可传 settings。例 {"width":3840,"height":2160,"fps":{"numerator":60,"denominator":1},"sampleRate":48000}。导出可传 settings 覆盖本次规格，默认跟随工程。预览缓存不用于成片。黑色底片可继续使用，片段超出原片自动延长背景。hideSource 隐藏主画面，muteSource 关闭主轨原声，background 为 #RRGGBB。
+- 每轨有唯一 id、type、name、clips，可设置 hidden、muted、locked。每个片段有唯一 id、start、duration，时间单位为秒。video 和 audio 引用 importAsset 返回的 relative 或 @source。offset 为素材入点，volume 范围 0–4。视频可设 x/y 中心、width/height 和 muted，后面的轨道覆盖前面的轨道。字幕片段用 text 和 style，motion 另支持 kind 和 frames。固定逻辑坐标 1920×1080。编辑页点「＋ 轨道」或双击独立轨道进入编辑。M 或右键标尺添加章节，拖动菱形调整时间。
+- 音视频轨改动同步生成低分辨率预览，请设置足够长的请求超时并批量提交。一次最多 300 个合成图层。Motion 使用临时 PNG，长动画需额外磁盘空间。新章节按时间排序并写入 MP4，可在章节面板复制目录。旧资料卡中的章节索引保留，设置原生章节后优先显示新章节。
+
+Node SDK 示例，假设工程时长至少 3 秒，voice 是已导入且足够长的相对路径。
+
+```js
+const p = await project(id)
+const t = await p.getTimeline()
+await p.batch({
+  settings: {width:3840, height:2160, fps:{numerator:60, denominator:1}},
+  tracks: [...t.tracks, {id:'voice-1', type:'audio', name:'配音',
+    clips:[{id:'intro-1', asset:voice, start:0, duration:3, volume:1}]}],
+  chapters: t.chapters.length ? t.chapters : [{time:0, title:'序章'}]
+})
+const task = await (await project(id)).exportVideo({start:0,end:3})
+console.log(await waitForJob(task.jobId))
+```
