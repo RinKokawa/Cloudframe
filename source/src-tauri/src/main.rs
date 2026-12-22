@@ -15,13 +15,22 @@ use std::{
     process::Command,
     sync::{Arc, Mutex},
 };
+mod agent;
+mod contract;
+mod dashboard;
 mod history;
 mod project;
 use project::*;
+mod captions;
+mod composition;
 mod media;
+mod portable;
+mod sequence;
+mod workflow;
 type R<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Project {
+    manifest: Option<PathBuf>,
     name: String,
     video: PathBuf,
     template: Option<PathBuf>,
@@ -36,12 +45,15 @@ struct Project {
     live: V,
 }
 struct App {
+    access: Mutex<agent::Access>,
+    start: String,
     home: PathBuf,
     dir: PathBuf,
     host: String,
     token: String,
     cookie: String,
     db: Mutex<BTreeMap<String, Project>>,
+    activate: Mutex<Option<(String, std::time::Instant)>>,
     jobs: Mutex<BTreeMap<String, media::Job>>,
 }
 fn id() -> String {
@@ -51,7 +63,7 @@ fn num(v: &V) -> R<f64> {
     Ok(v.as_f64().ok_or("缺少数字")?)
 }
 fn atomic(p: &Path, data: impl AsRef<[u8]>) -> R<()> {
-    let tmp = p.with_extension("tmp");
+    let tmp = p.with_extension(format!("{}.tmp", id()));
     fs::write(&tmp, data)?;
     fs::rename(tmp, p)?;
     Ok(())
@@ -78,10 +90,26 @@ fn open(p: &Path) -> R<Response> {
     Ok(ok(json!({})))
 }
 async fn handle(State(s): State<Arc<App>>, req: Request) -> Response {
-    let mut res = match route(s, req).await {
+    let start = std::time::Instant::now();
+    let method = req.method().clone();
+    let log = if req.headers().contains_key("authorization")
+        && req.uri().path().starts_with("/api/v1/")
+    {
+        contract::operation(req.uri().path(), method.as_str())
+            .and_then(|v| v["operationId"].as_str())
+    } else {
+        None
+    };
+    let mut res = match route(s.clone(), req).await {
         Ok(r) => r,
         Err(e) => err(400, &e.to_string()),
     };
+    if let Some(op) = log {
+        s.access
+            .lock()
+            .unwrap()
+            .record(op, method.as_str(), res.status().as_u16(), start)
+    }
     for (k, v) in [
         ("cache-control", "no-store"),
         ("x-frame-options", "DENY"),
@@ -102,33 +130,67 @@ async fn route(s: Arc<App>, req: Request) -> R<Response> {
     {
         return Ok(err(403, "拒绝跨站请求"));
     }
-    if path == "/health" {
-        return Ok(ok(json!({"app":"Yunframe","version":"0.2.0"})));
+    let get = req.method() == "GET";
+    if !get && req.method() != "POST" {
+        return Ok(err(405, "仅支持 GET 和 POST"));
     }
-    if path == "/start" && req.uri().query() == Some(s.cookie.as_str()) {
+    if get {
+        if let Some(response) = agent::docs(&path)? {
+            return Ok(response);
+        }
+    }
+    if get && path == "/health" {
+        return Ok(ok(
+            json!({"app":"Cloudframe","version":env!("CARGO_PKG_VERSION")}),
+        ));
+    }
+    if get && path == "/start" && req.uri().query() == Some(s.cookie.as_str()) {
         return Ok(Response::builder()
             .status(303)
             .header(
                 "set-cookie",
                 format!("yf2={}; HttpOnly; Path=/; SameSite=Strict", s.cookie),
             )
-            .header("location", "/")
+            .header("location", &s.start)
             .body(Body::empty())?);
     }
-    let ui = h("cookie")
-        .split("; ")
-        .any(|c| c == format!("yf2={}", s.cookie));
+    let ui = !req.headers().contains_key("authorization")
+        && !req.headers().contains_key("x-cloudframe-client")
+        && h("cookie")
+            .split("; ")
+            .any(|c| c == format!("yf2={}", s.cookie));
     if !ui && h("authorization") != format!("Bearer {}", s.token) {
         return Ok(err(401, "需要本机令牌"));
     }
-    let get = req.method() == "GET";
+    if !ui && path != "/api/v1" {
+        let Some(op) = contract::operation(&path, req.method().as_str()) else {
+            return Ok(err(403, "仅限工作台或接口未开放"));
+        };
+        if !s.access.lock().unwrap().allows(op) {
+            return Ok(err(403, "当前 Agent 权限不允许此操作"));
+        }
+    }
+    if !ui && path == "/api/v1" && (!get || s.access.lock().unwrap().mode_off()) {
+        return Ok(err(403, "Agent 已停用"));
+    }
+
     if let Some(k) = path
         .strip_prefix("/media/")
         .and_then(|p| p.strip_suffix("/video"))
     {
-        let file = s.db.lock().unwrap().get(k).ok_or("无此工程")?.video.clone();
+        let file = s.db.lock().unwrap().get(k).ok_or("无此工程")?.playback();
         let range = h("range").to_owned();
         return media::video(file, &range).await;
+    }
+    if get && ui && path.starts_with("/media/") && path.ends_with("/asset") {
+        let k = path.split('/').nth(2).ok_or("工程 ID")?;
+        let params = axum::extract::Query::<BTreeMap<String, String>>::try_from_uri(req.uri())?;
+        let file = {
+            let db = s.db.lock().unwrap();
+            let p = db.get(k).ok_or("工程不存在")?;
+            sequence::asset(p.root(&s.home), params.get("file").ok_or("缺少素材路径")?)?
+        };
+        return media::video(file, h("range")).await;
     }
     let body: V = if get {
         V::Null
@@ -136,12 +198,18 @@ async fn route(s: Arc<App>, req: Request) -> R<Response> {
         if !h("content-type").starts_with("application/json") {
             return Ok(err(415, "需要 JSON"));
         }
-        serde_json::from_slice(&axum::body::to_bytes(req.into_body(), 16000000).await?)?
+        serde_json::from_slice(&axum::body::to_bytes(req.into_body(), 52000000).await?)?
     };
+    if ui && path == "/agent-settings" {
+        return s.access.lock().unwrap().settings(&s.home, get, &body);
+    }
+    if !ui && !get {
+        contract::validate(&path, &body)?;
+    }
     tokio::task::spawn_blocking(move || dispatch(s, &path, get, ui, body, &query)).await?
 }
-fn load_publication(home: &Path, k: &str) -> R<V> {
-    let path = home.join(format!("{k}.publication.json"));
+fn load_publication(home: &Path, k: &str, p: &Project) -> R<V> {
+    let path = p.file(home, k, "publication.json");
     let current: V = if path.exists() {
         serde_json::from_slice(&fs::read(&path)?)?
     } else {
@@ -157,7 +225,7 @@ fn publication(
     get: bool,
     body: &V,
 ) -> R<Response> {
-    let current = load_publication(home, k)?;
+    let current = load_publication(home, k, p)?;
     if get {
         return Ok(ok(current));
     }
@@ -188,17 +256,81 @@ fn listing(home: &Path, db: &BTreeMap<String, Project>, all: bool) -> V {
                 "id": k,
                 "name": p.name,
                 "rev": p.state["rev"],
-                "duration": p.duration,
+                "duration": p.length(&p.state),
                 "fps": p.fps,
                 "cues": p.rows.len(),
                 "builtin": p.template.is_some(),
                 "hidden": p.hidden,
-                "updated": updated(home, k),
-                "video": p.video,
-                "wave": home.join(format!("{k}.wave")).exists(),
+                "updated": updated(home,k,p),
+                "video": p.video,"manifest":p.manifest,"offline":!p.video.is_file(),
+                "wave": p.file(home,k,"wave").exists(),
             })
         })
         .collect::<Vec<_>>())
+}
+fn home(s: &App, db: &BTreeMap<String, Project>) -> V {
+    let mut cues = 0usize;
+    let mut bytes = 0u64;
+    let mut edits = 0usize;
+    for (k, p) in db.iter() {
+        cues += p.rows.len();
+        if p.file(&s.home, k, "json").exists() {
+            edits += 1
+        }
+        for ext in [
+            "json",
+            "bak",
+            "publication.json",
+            "publication.bak",
+            "cues",
+            "wave",
+        ] {
+            bytes += fs::metadata(p.file(&s.home, k, ext))
+                .map(|m| m.len())
+                .unwrap_or(0)
+        }
+    }
+    let mut ex: Vec<(f64, String, u64)> = vec![];
+    let mut dirs = std::collections::BTreeSet::from([s.home.join("Exports")]);
+    dirs.extend(
+        db.values()
+            .filter(|p| !p.hidden)
+            .map(|p| p.root(&s.home).join("Exports")),
+    );
+    for rd in dirs.into_iter().filter_map(|d| fs::read_dir(d).ok()) {
+        for f in rd.flatten() {
+            if let Ok(m) = f.metadata() {
+                if m.is_file() {
+                    let at = m
+                        .modified()
+                        .ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map(|d| d.as_secs_f64())
+                        .unwrap_or(0.);
+                    ex.push((at, f.file_name().to_string_lossy().to_string(), m.len()))
+                }
+            }
+        }
+    }
+    ex.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    let exports: Vec<V> = ex
+        .iter()
+        .take(5)
+        .map(|(at, name, size)| json!({"name":name,"size":size,"at":at}))
+        .collect();
+    json!({
+        "projects": db.values().filter(|p| !p.hidden).count(),
+        "hidden": db.values().filter(|p| p.hidden).count(),
+        "cues": cues,
+        "edits": edits,
+        "bytes": bytes,
+        "exports": exports,
+        "exportsTotal": ex.len(),
+        "api": format!("http://{}/api/v1", s.host),
+        "dataDir": s.home,
+        "tokenPath": s.home.join("agent.token"),
+        "version": env!("CARGO_PKG_VERSION"),
+    })
 }
 fn manage(s: &App, db: &mut BTreeMap<String, Project>, k: &str, op: &str, b: &V) -> R<Response> {
     let builtin = db.get(k).ok_or("未知工程")?.template.is_some();
@@ -214,7 +346,13 @@ fn manage(s: &App, db: &mut BTreeMap<String, Project>, k: &str, op: &str, b: &V)
             if !ov[k].is_object() {
                 ov[k] = json!({});
             }
-            ov[k]["name"] = json!(name);
+            if let Some(f) = &db[k].manifest {
+                let mut m: V = serde_json::from_slice(&fs::read(f)?)?;
+                m["name"] = json!(name);
+                atomic(f, serde_json::to_vec_pretty(&m)?)?;
+            } else {
+                ov[k]["name"] = json!(name);
+            }
             save_overrides(&s.home, &ov)?;
             db.get_mut(k).unwrap().name = name.clone();
             if !builtin {
@@ -277,9 +415,60 @@ fn manage(s: &App, db: &mut BTreeMap<String, Project>, k: &str, op: &str, b: &V)
     }
 }
 fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Response> {
+    if let Some((k, op)) = path
+        .strip_prefix("/api/v1/projects/")
+        .and_then(|x| x.split_once('/'))
+    {
+        if matches!(
+            op,
+            "timeline" | "batch" | "tracks" | "chapters" | "settings"
+        ) {
+            if get {
+                let db = s.db.lock().unwrap();
+                return Ok(ok(composition::snapshot(db.get(k).ok_or("工程不存在")?)));
+            }
+            if op != "batch" && b.get(op).is_none() {
+                return Err("缺少对应字段".into());
+            }
+            return composition::edit(&s, k, ui, &b);
+        }
+    }
+    if let Some(k) = path
+        .strip_prefix("/api/v1/projects/")
+        .and_then(|x| x.strip_suffix("/sequence"))
+    {
+        return if get {
+            sequence::catalog(&s, k)
+        } else {
+            sequence::edit(&s, k, ui, &b)
+        };
+    }
+    if ui && !get {
+        if let Some(k) = path
+            .strip_prefix("/api/v1/projects/")
+            .and_then(|x| x.strip_suffix("/pick-media"))
+        {
+            let output=media::cmd("powershell.exe").args(["-NoProfile","-STA","-Command",r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;$d=New-Object Windows.Forms.OpenFileDialog;$d.Filter='Media|*.mp4;*.mov;*.m4v;*.png;*.jpg;*.jpeg;*.webp;*.mp3;*.wav;*.flac;*.m4a;*.aac';if($d.ShowDialog() -eq 'OK'){$d.FileName}"#]).output()?;
+            let value = String::from_utf8(output.stdout)?;
+            let file = value.trim().trim_start_matches('\u{feff}');
+            if file.is_empty() {
+                return Ok(ok(json!({})));
+            }
+            return workflow::asset(&s, k, &json!({"path":file}));
+        }
+    }
+    if let Some(response) = workflow::dispatch(&s, path, get, ui, &b)? {
+        return Ok(response);
+    }
     let html = "text/html; charset=utf-8";
     let text = "text/plain; charset=utf-8";
     match path {
+        "/dashboard.css" => {
+            return Ok(raw(
+                "text/css; charset=utf-8",
+                include_str!("../../src/dashboard.css"),
+            ))
+        }
         "/" | "/projects" => return Ok(raw(html, include_str!("../../src/projects.html"))),
         "/studio.js" => {
             return Ok(raw(
@@ -306,7 +495,27 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
         }
         "/api/v1" => return Ok(raw(text, fs::read(s.dir.join("API.md"))?)),
         "/folder" if ui && !get => return open(&s.home),
+        "/exports" if ui && !get => {
+            let last = fs::read_to_string(s.home.join("last")).unwrap_or_default();
+            let db = s.db.lock().unwrap();
+            return open(
+                &db.get(&last)
+                    .map(|p| p.root(&s.home))
+                    .unwrap_or(&s.home)
+                    .join("Exports"),
+            );
+        }
         "/docs" if ui && !get => return open(&s.dir),
+        "/open-project" if ui && !get => {
+            let out=Command::new("powershell.exe").creation_flags(0x08000000).args(["-NoProfile","-STA","-Command",r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;$d=New-Object Windows.Forms.OpenFileDialog;$d.Filter='Cloudframe|*.cloudframe';if($d.ShowDialog() -eq 'OK'){$d.FileName}"#]).output()?;
+            let path = String::from_utf8(out.stdout)?;
+            let path = path.trim().trim_start_matches('\u{feff}');
+            if path.is_empty() {
+                return Ok(ok(json!({})));
+            }
+            let k = portable::register(&s.home, &mut s.db.lock().unwrap(), Path::new(path))?;
+            return Ok(ok(json!({"id":k})));
+        }
         "/import" if ui && !get => return media::import(&s),
         "/quit" if ui && !get => {
             if media::busy(&s) {
@@ -319,6 +528,24 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
             return Ok(ok(json!({})));
         }
         _ => {}
+    }
+    if get {
+        if let Some(k) = path
+            .strip_prefix("/api/v1/projects/")
+            .and_then(|x| x.strip_suffix("/thumbnail"))
+        {
+            return dashboard::thumbnail(&s, k, q);
+        }
+    }
+    let mut b = b;
+    if ui && !get && path.ends_with("/card-image") && b["path"].is_null() {
+        let out=Command::new("powershell.exe").creation_flags(0x08000000).args(["-NoProfile","-STA","-Command",r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Windows.Forms;$d=New-Object Windows.Forms.OpenFileDialog;$d.Filter='Images|*.jpg;*.jpeg;*.png;*.gif;*.webp;*.svg';if($d.ShowDialog() -eq 'OK'){$d.FileName}"#]).output()?;
+        let path = String::from_utf8(out.stdout)?;
+        let path = path.trim().trim_start_matches('\u{feff}');
+        if path.is_empty() {
+            return Ok(ok(json!({"cancelled":true})));
+        }
+        b["path"] = json!(path);
     }
     let mut db = s.db.lock().unwrap();
     if path == "/api/v1/projects" {
@@ -333,6 +560,12 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
         return Ok(ok(
             json!({"id": if db.contains_key(&last) { last } else { String::new() }}),
         ));
+    }
+    if get && path == "/api/v1/dashboard" {
+        return Ok(ok(dashboard::summary(&s.home, &db)?));
+    }
+    if path == "/api/v1/home" {
+        return Ok(ok(home(&s, &db)));
     }
     if let Some(k) = path.strip_prefix("/edit/") {
         let p = db.get_mut(k).ok_or("未知工程")?;
@@ -361,6 +594,19 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
         return manage(&s, &mut db, k, op, &b);
     }
     let p = db.get_mut(k).ok_or("未知工程")?;
+    if !get && op == "activate" {
+        *s.activate.lock().unwrap() = Some((k.to_owned(), std::time::Instant::now()));
+        return Ok(ok(json!({"queued":true})));
+    }
+    if !get && op == "export" {
+        if b["rev"] != p.state["rev"] {
+            return Ok(err(409, "剪辑版本冲突"));
+        }
+        return media::submit(&s, k, p, &b);
+    }
+    if op == "organize" && !get {
+        return dashboard::organize(&s.home, k, p, &b);
+    }
     if op == "history" || op.starts_with("history/") {
         return history::handle_history(&s, k, p, ui, op, get, &b);
     }
@@ -372,8 +618,12 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
     Ok(match (get, op) {
         (true, "state") => ok(d.clone()),
         (true, "cards") => ok(card_snapshot(p)?),
+        (true, "card-images") if p.manifest.is_some() => {
+            ok(json!({"version":card_version(p),"images":portable::references(p)?["creditImages"]}))
+        }
+        (false, "card-image") => portable::change_image(&s.home, k, p, &b, ui)?,
         (true, "wave") => {
-            let f = s.home.join(format!("{k}.wave"));
+            let f = p.wave(&s.home, k);
             let peaks: Vec<u8> = if f.exists() {
                 let raw = STANDARD.decode(fs::read_to_string(&f)?.trim())?;
                 let step = (raw.len() / 160).max(1);
@@ -403,10 +653,10 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
             if !matches!(b["action"].as_str(), Some("play" | "pause" | "seek")) {
                 return Err("无效指令".into());
             }
-            p.event = json!({"action":b["action"],"time":b["time"].as_f64().unwrap_or(0.).clamp(0.,p.duration)});
+            p.event = json!({"action":b["action"],"time":b["time"].as_f64().unwrap_or(0.).clamp(0.,p.length(&p.state))});
             ok(json!({"queued":true}))
         }
-        (false, "exports") if ui => open(&s.home.join("Exports"))?,
+        (false, "exports") if ui => open(&p.root(&s.home).join("Exports"))?,
         (false, "render") if ui => media::render(&s, k, p, b)?,
         (false, "motion" | "state" | "cues") => {
             if b["rev"] != *rev {
@@ -430,6 +680,42 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
                             .filter(|n| *n > 0 && *n <= p.rows.len() as u64)
                             .ok_or("无效字幕序号")?
                             - 1;
+                        if let Some(style) = r.get("style") {
+                            if style.is_null() {
+                                if let Some(m) = next["edit"]["fx"].as_object_mut() {
+                                    m.remove(&i.to_string());
+                                }
+                            } else {
+                                for (key, value) in style.as_object().ok_or("需要字幕样式对象")?
+                                {
+                                    let valid = match key.as_str() {
+                                        "preset" => value.as_u64().is_some_and(|v| v < 5),
+                                        "size" => (70.0..=155.0).contains(&num(value)?),
+                                        "bottom" => (2.0..=75.0).contains(&num(value)?),
+                                        "x" => (0.0..=100.0).contains(&num(value)?),
+                                        "outMs" => (50.0..=600.0).contains(&num(value)?),
+                                        "anim" => matches!(
+                                            value.as_str(),
+                                            Some("rise" | "glow" | "pop" | "none")
+                                        ),
+                                        "outFx" => matches!(
+                                            value.as_str(),
+                                            Some("fade" | "float" | "shrink" | "blur" | "none")
+                                        ),
+                                        "color" => value.as_str().is_some_and(|s| {
+                                            s.len() == 7
+                                                && s.starts_with('#')
+                                                && s[1..].bytes().all(|v| v.is_ascii_hexdigit())
+                                        }),
+                                        _ => false,
+                                    };
+                                    if !valid {
+                                        return Err("字幕样式参数不正确".into());
+                                    }
+                                    next["edit"]["fx"][i.to_string()][key] = value.clone();
+                                }
+                            }
+                        }
                         for (key, field) in [("zh", "zh"), ("original", "edits"), ("ms", "times")] {
                             if let Some(x) = r.get(key) {
                                 next["edit"][field][i.to_string()] = x.clone()
@@ -463,18 +749,42 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
 }
 fn run(base: &Path) -> R<()> {
     let test = std::env::args().any(|x| x == "--test");
-    let home = base.join(if test {
-        "YunframeStudio2/qa"
-    } else {
-        "YunframeStudio2"
-    });
+    let home = base.join(if test { "Cloudframe/qa" } else { "Cloudframe" });
     let dir = std::env::current_exe()?.parent().unwrap().to_owned();
     fs::create_dir_all(&home)?;
     let host = format!("127.0.0.1:{}", if test { 18763 } else { 18762 });
     let listener = std::net::TcpListener::bind(&host)?;
     listener.set_nonblocking(true)?;
+    // Migration is local and one-way. Never write to the previous installation.
+    let legacy = base.join("YunframeStudio2");
+    if !test && !home.join("migration-v5").exists() {
+        if legacy.is_dir() {
+            for entry in fs::read_dir(legacy)? {
+                let entry = entry?;
+                let dst = home.join(entry.file_name());
+                if entry.file_type()?.is_file() && !dst.exists() {
+                    fs::copy(entry.path(), dst)?;
+                }
+            }
+        }
+        let store = "EBWebView/Default/Local Storage/leveldb";
+        let src = base.join("app.yunframe.studio").join(store);
+        let dst = base.join("studio.tissue.cloudframe").join(store);
+        if src.is_dir() && !dst.exists() {
+            let stage = dst.with_file_name("leveldb-migration");
+            fs::create_dir_all(&stage)?;
+            for f in fs::read_dir(src)? {
+                let f = f?;
+                if f.file_type()?.is_file() && f.file_name() != "LOCK" {
+                    fs::copy(f.path(), stage.join(f.file_name()))?;
+                }
+            }
+            fs::rename(stage, dst)?;
+        }
+        atomic(&home.join("migration-v5"), "1")?;
+    }
     let old = base.join("YunframeStudio");
-    if !home.join("migrated").exists() && old.exists() {
+    if !test && !home.join("migrated").exists() && old.exists() {
         for f in fs::read_dir(old)? {
             let f = f?.path();
             let name = f.file_name().unwrap().to_string_lossy();
@@ -500,14 +810,27 @@ fn run(base: &Path) -> R<()> {
     if test {
         atomic(&home.join("session"), &cookie)?
     }
-    let db = Mutex::new(load(&home, &dir)?);
+    let mut projects = load(&home, &dir)?;
+    let mut start = "/".to_string();
+    if let Some(file) = std::env::args_os().skip(1).find(|v| v != "--test") {
+        if file == "--agent" {
+            start = "/#bot".into();
+        } else {
+            let k = portable::register(&home, &mut projects, &std::path::absolute(file)?)?;
+            start = format!("/edit/{k}");
+        }
+    }
+    let db = Mutex::new(projects);
     let app = Arc::new(App {
+        access: Mutex::new(agent::Access::load(&home)?),
+        start,
         dir,
         host,
         token: fs::read_to_string(tokenfile)?,
         home,
         cookie,
         db,
+        activate: Mutex::default(),
         jobs: Mutex::default(),
     });
     let rt = tokio::runtime::Runtime::new()?;
@@ -527,7 +850,7 @@ fn run(base: &Path) -> R<()> {
     tauri::Builder::default()
         .setup(move |a| {
             tauri::WebviewWindowBuilder::new(a, "main", tauri::WebviewUrl::External(url.parse()?))
-                .title("云帧 Studio 0.2")
+                .title("Cloudframe 0.8.1")
                 .inner_size(1440., 910.)
                 .min_inner_size(1024., 720.)
                 .maximized(true)
@@ -547,6 +870,6 @@ fn run(base: &Path) -> R<()> {
 fn main() {
     let base = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
     if let Err(e) = run(&base) {
-        let _ = fs::write(base.join("YunframeStudio2/start-error.log"), e.to_string());
+        let _ = fs::write(base.join("Cloudframe/start-error.log"), e.to_string());
     }
 }

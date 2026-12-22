@@ -1,1 +1,1 @@
-export default {define:{'process.env.NODE_ENV':'"production"'},build:{lib:{entry:'src/main.tsx',name:'Yunframe',formats:['iife'],fileName:()=> 'studio.js'}}}
+export default {define:{'process.env.NODE_ENV':'"production"'},build:{lib:{entry:'src/main.tsx',name:'Cloudframe',formats:['iife'],fileName:()=> 'studio.js'}}}
