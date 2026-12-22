@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
 
 type Entry={id:number,time:number,label:string,kind:string,actor:string}
@@ -34,14 +34,22 @@ export function History({project,prepare}:{project:string,prepare:()=>Promise<nu
   if(diff.head!==current.head)throw Error('历史已有更新，请刷新')
   select(entry);setTo(end);setChanges(diff.changes)
  }
- async function load(){
+ async function load(id?:number){
   select(undefined);setChanges([]);setLog(undefined)
   const rev=await prepare()
   const current:Log=await request('')
   if(rev!==current.rev)throw Error('请关闭历史窗口，等待工作台同步后再打开')
   setLog(current);setFilter(false)
-  await compare(current.entries[1]||current.entries[0],current.head,current)
+  await compare(current.entries.find(e=>e.id===id)||current.entries[1]||current.entries[0],current.head,current)
  }
+ useEffect(()=>{
+  const id=Number(new URLSearchParams(location.search).get('history'))
+  if(id>0){
+   window.history.replaceState(null,'',location.pathname)
+   dialog.current?.showModal()
+   void run(()=>load(id))
+  }
+ },[])
  async function snapshot(){
   await request('/snapshot',{name:name.trim(),rev:log!.rev,head:log!.head})
   setName('');await load();report('快照已保存')
@@ -73,13 +81,13 @@ export function History({project,prepare}:{project:string,prepare:()=>Promise<nu
     {filter&&!log?.entries.some(e=>e.kind==='snapshot')&&<p>还没有命名快照</p>}
    </div>
    {selected&&log&&<div className="histDetails">
-    <div className="histCompare"><strong>{selected.label}</strong>
+    <div className="histCompare"><strong title={selected.label}>{selected.label}</strong>
      <label>对比到 <select disabled={busy} value={to} onChange={e=>run(()=>compare(selected,Number(e.target.value),log))}>
       {log.entries.map(e=><option key={e.id} value={e.id}>#{e.id} · {e.id===log.head?'当前工程':when(e)+' · '+e.label}</option>)}
      </select></label>
     </div>
-    <div className="histCols"><span>所选记录</span><span>对比记录</span></div>
-    <div className="histDiff" key={selected.id+'-'+to}>
+    <div className="histCols"><span>所选记录 · #{selected.id}</span><span>对比记录 · #{to}</span></div>
+    <div className="histDiff" role="region" aria-label="工程差异" tabIndex={0} key={selected.id+'-'+to}>
      {!changes.length&&<p>两条记录的工程内容一致</p>}
      {changes.map(c=><section key={c.label}><b>{c.label}</b>
       <div className="histCols"><pre>{print(c.before)}</pre><pre>{print(c.after)}</pre></div>

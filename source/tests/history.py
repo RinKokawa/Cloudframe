@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-exe = Path(__file__).resolve().parents[2] / "Yunframe.exe"
+exe = Path(__file__).resolve().parents[2] / "Cloudframe.exe"
 key = "bCBLdvLw7zI"
 url = "http://127.0.0.1:18763/api/v1/projects/" + key + "/"
 
@@ -55,7 +55,7 @@ def exercise():
 
 with tempfile.TemporaryDirectory() as folder:
     root = Path(folder)
-    home = root / "YunframeStudio2/qa"
+    home = root / "Cloudframe/qa"
     home.mkdir(parents=True)
     project = root / key
     (project / "字幕").mkdir(parents=True)

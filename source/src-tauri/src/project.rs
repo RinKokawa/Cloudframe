@@ -51,7 +51,7 @@ pub fn srt(rows: &[V], both: bool, a: f64, b: f64) -> String {
     let mut n = 0;
     for r in rows {
         let (u, v) = (r[0].as_f64().unwrap().max(a), r[1].as_f64().unwrap().min(b));
-        if u >= v {
+        if u >= v || (both && r[2] == "" && r[3] == "") {
             continue;
         }
         n += 1;
@@ -82,7 +82,7 @@ pub fn resolve(p: &Project, d: &V) -> R<Vec<V>> {
             }
         }
         let (a, b) = (num(&r[0])?, num(&r[1])?);
-        if a < prev || b <= a || b > p.duration + 0.01 {
+        if a < prev || b <= a || b > p.length(d) + 0.01 {
             return Err(format!("字幕 #{} 区间无效", i + 1).into());
         }
         prev = b;
@@ -99,13 +99,26 @@ pub fn check(p: &Project, d: &V) -> R<()> {
         let (a, b) = (num(&l["start"])?, num(&l["end"])?);
         if !matches!(
             l["type"].as_str(),
-            Some("text" | "rect" | "circle" | "line")
+            Some("text" | "rect" | "circle" | "line" | "card")
         ) || a < 0.
             || a >= b
             || b > 86400.
             || (!l["style"].is_null() && !l["style"].is_object())
         {
             return Err("图层无效".into());
+        }
+        if l["type"] == "card" {
+            let style = &l["style"];
+            let asset = style["asset"].as_str().ok_or("缺少资料卡素材")?;
+            if !asset.starts_with("Assets/")
+                || asset.split('/').any(|part| part == "..")
+                || asset.contains('\\')
+            {
+                return Err("资料卡素材路径无效".into());
+            }
+            if num(&style["width"])? <= 0. || num(&style["height"])? <= 0. {
+                return Err("资料卡尺寸错误".into());
+            }
         }
         if let Some(f) = l.get("frames") {
             for key in f.as_array().ok_or("无效动画")? {
@@ -130,6 +143,14 @@ pub fn card_version(p: &Project) -> Option<String> {
 // Treat embedded project data as JSON only. Never evaluate project scripts on refresh.
 pub fn card_snapshot(p: &Project) -> R<V> {
     let version = card_version(p).ok_or("未找到资料卡文件")?;
+    if p.manifest.is_some() {
+        let mut c = portable::cards(p)?;
+        if card_version(p).as_deref() != Some(&version) {
+            return Err("资料卡正在写入".into());
+        }
+        c["version"] = json!(version);
+        return Ok(c);
+    }
     let html = fs::read_to_string(p.template.as_ref().ok_or("无模板")?)?;
     let mut out = json!({"version":version});
     for line in html.lines() {
@@ -155,7 +176,9 @@ pub fn card_snapshot(p: &Project) -> R<V> {
 
 pub fn page(s: &App, k: &str, p: &Project, list: V) -> R<String> {
     let version = card_version(p);
-    let mut html = if let Some(f) = &p.template {
+    let mut html = if p.manifest.is_some() {
+        portable::page(p, k)?
+    } else if let Some(f) = &p.template {
         fs::read_to_string(f)?
     } else {
         let mut text = include_str!("../../src/blank.html").replace("JP2sMx_T1dY", k);
@@ -186,11 +209,42 @@ pub fn page(s: &App, k: &str, p: &Project, list: V) -> R<String> {
         .replace("01:22:55", &stamp(p.duration)[..8])
         .replace("if(!t||!z)", "if(!t&&!z)")
     };
+    if p.manifest.is_some() {
+        html = html.replace(
+            "img.src=creditImages[pic]",
+            "img.dataset.cardImage=pic;img.src=creditImages[pic]",
+        );
+    }
+    html = html.replace("yunframe.", "cloudframe.")
+ .replace("const source=cards?creditSlots:chapterData","const source=cards?creditSlots:(YF.chapters?.length?YF.chapters.map(m=>[0,m.title]):chapterData)")
+ .replace("const t=pointStart(n),end=cards?slotEnd(i):i+1<source.length?pointStart(source[i+1][0]):Infinity","const t=(cards?null:YF.chapters?.[i]?.time)??pointStart(n),end=cards?slotEnd(i):i+1<source.length?(YF.chapters?.[i+1]?.time??pointStart(source[i+1][0])):Infinity")
+ .replace("const point={n,t,end,el}", "const point={n:(!cards&&YF.chapters?.length)?i+1:n,t,end,el}")
+ .replace("textContent=chapterData.length","textContent=YF.chapters?.length||chapterData.length");
+    html = html
+        .replace(
+            "fx=i=>data.fx[i]||data.base",
+            "fx=i=>({...data.base,...data.fx[i]})",
+        )
+        .replace(
+            "data.fx[idx]={...fx(idx),...d}",
+            "data.fx[idx]={...data.fx[idx],...d}",
+        )
+        .replace(
+            "function panel(){",
+            "function panel(){window.syncStyleControls?.();",
+        )
+        .replace("data.fx[idx]=style", "data.fx[idx]={}")
+        .replace(
+            "cap.hidden=!visible;",
+            "cap.style.translate=((f.x??50)-50)/.94+'% 0';cap.hidden=!visible;",
+        );
     let mut boot = p.state.clone();
     boot["projects"] = list;
     boot["id"] = json!(k);
     boot["cardVersion"] = json!(version);
     boot["fps"] = json!(p.fps);
+    boot["timeline"] = composition::snapshot(p);
+    boot["extraLayers"] = composition::layers(&json!({"tracks":p.state["tracks"]}), true, true);
     if let Some(i) = html.find("function persist()") {
         let j = i + html[i..].find('\n').ok_or("模板错误")?;
         html.replace_range(i..j, "function persist(){window.studioSave?.()}")
@@ -226,12 +280,24 @@ pub(crate) fn safe(v: &V) -> String {
 }
 pub fn load(home: &Path, dir: &Path) -> R<BTreeMap<String, Project>> {
     let mut db = BTreeMap::new();
-    let local = dir.join("projects.local");
+    let mut local = dir.join("projects.local");
+    if !local.is_file() {
+        local = home.join("projects.local");
+    }
     let root = if local.is_file() {
-        PathBuf::from(fs::read_to_string(local)?.trim().trim_start_matches('\u{feff}'))
+        PathBuf::from(
+            fs::read_to_string(local)?
+                .trim()
+                .trim_start_matches('\u{feff}'),
+        )
     } else {
-        dir.parent().ok_or("缺少工程目录")?.to_owned()
+        if dir.join("Uninstall.exe").is_file() {
+            home.join("Projects")
+        } else {
+            dir.parent().ok_or("缺少工程目录")?.to_owned()
+        }
     };
+    portable::discover(home, &root, &mut db);
     for (k, name, dur, fps) in [
         ("bCBLdvLw7zI", "二", 5360.048, 60.),
         ("JP2sMx_T1dY", "三", 4975.363, 59.94),
@@ -239,7 +305,7 @@ pub fn load(home: &Path, dir: &Path) -> R<BTreeMap<String, Project>> {
     ] {
         let folder = root.join(k);
         let f = folder.join("index.html");
-        if !f.exists() {
+        if db.contains_key(k) || !portable::entries(&folder).is_empty() || !f.exists() {
             continue;
         }
         let rows = parse(&fs::read_to_string(
@@ -263,6 +329,9 @@ pub fn load(home: &Path, dir: &Path) -> R<BTreeMap<String, Project>> {
     if lib.exists() {
         let v: V = serde_json::from_slice(&fs::read(lib)?)?;
         for (k, val) in v.as_object().ok_or("项目库错误")? {
+            if db.contains_key(k) {
+                continue;
+            }
             db.insert(
                 k.clone(),
                 Project {
@@ -280,7 +349,7 @@ pub fn load(home: &Path, dir: &Path) -> R<BTreeMap<String, Project>> {
     let ov = overrides(home).unwrap_or(json!({}));
     for (k, o) in ov.as_object().into_iter().flatten() {
         if let Some(p) = db.get_mut(k) {
-            if let Some(n) = o["name"].as_str() {
+            if let Some(n) = o["name"].as_str().filter(|_| p.manifest.is_none()) {
                 p.name = n.into()
             }
             p.hidden = o["hidden"].as_bool().unwrap_or(false);
@@ -288,10 +357,11 @@ pub fn load(home: &Path, dir: &Path) -> R<BTreeMap<String, Project>> {
     }
     Ok(db)
 }
-pub fn updated(home: &Path, k: &str) -> f64 {
-    ["json", "cues", "wave"]
+pub fn updated(home: &Path, k: &str, p: &Project) -> f64 {
+    ["json", "cues", "publication.json"]
         .iter()
-        .filter_map(|ext| fs::metadata(home.join(format!("{k}.{ext}"))).ok())
+        .filter_map(|ext| fs::metadata(p.file(home, k, ext)).ok())
+        .chain(p.template.iter().filter_map(|f| fs::metadata(f).ok()))
         .filter_map(|m| m.modified().ok())
         .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs_f64())

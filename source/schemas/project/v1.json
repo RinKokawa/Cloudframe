@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cloudframe.tissue.studio/schemas/project/v1.json",
+  "type": "object",
+  "required": [
+    "$schema",
+    "format",
+    "schemaVersion",
+    "id",
+    "name",
+    "createdAt",
+    "settings",
+    "duration",
+    "video",
+    "activeTimeline",
+    "timelines",
+    "assets",
+    "motion",
+    "data"
+  ],
+  "properties": {
+    "$schema": {
+      "const": "https://cloudframe.tissue.studio/schemas/project/v1.json"
+    },
+    "format": {
+      "const": "cloudframe-project"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "createdAt": {
+      "type": "string",
+      "minLength": 1
+    },
+    "settings": {
+      "type": "object",
+      "required": [
+        "width",
+        "height",
+        "fps",
+        "sampleRate"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fps": {
+          "type": "object",
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "properties": {
+            "numerator": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "denominator": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "sampleRate": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "duration": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "video": {
+      "type": "string",
+      "minLength": 1
+    },
+    "activeTimeline": {
+      "const": "main"
+    },
+    "timelines": {
+      "const": [
+        {
+          "id": "main",
+          "path": "Timelines/main.json"
+        }
+      ]
+    },
+    "assets": {
+      "const": "Assets"
+    },
+    "motion": {
+      "const": "Motion"
+    },
+    "data": {
+      "const": "Data"
+    },
+    "layout": {
+      "const": "anniversary"
+    },
+    "status": {
+      "type": "string",
+      "maxLength": 16
+    },
+    "favorite": {
+      "type": "boolean"
+    }
+  }
+}
