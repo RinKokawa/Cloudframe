@@ -93,7 +93,7 @@ export function arrange({ req, video, getLayers, change, prepare, seek, notify, 
       try {
         const out = await req('pick-media', {})
         if (out.relative) {
-          if(out.relative.startsWith('Assets/Audio/')){state(false,'音频已导入，请从「＋ 轨道」添加音频轨。');return}
+          if(out.relative.startsWith('Assets/Audio/')){state(false,'音频已导入，请从「＋ 对象」添加音频。');return}
           src = out.relative
           catalog = await req('sequence')
           if (!src.startsWith('Assets/Videos/') && main) {

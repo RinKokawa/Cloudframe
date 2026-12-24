@@ -1,4 +1,4 @@
-export function mixer({ req, video, prepare, seek, notify }) {
+export function mixer({ req, video, prepare, seek, notify, subtitlesVisible, setSubtitles }) {
   const el = (id) => document.getElementById(id)
   const dialog = document.createElement('dialog')
   dialog.id = 'mixEditor'
@@ -6,6 +6,7 @@ export function mixer({ req, video, prepare, seek, notify }) {
     '<div class="mixBar"><strong>时间轴设置</strong><button id="mixClose">关闭</button></div><div id="mixTabs"></div><div id="mixBody"></div><div class="mixBar"><span id="mixNote"></span><button id="mixSave" class="blue">应用修改</button></div>'
   document.body.append(dialog)
   let doc,
+    view,
     assets,
     before,
     busy = false,
@@ -47,7 +48,7 @@ export function mixer({ req, video, prepare, seek, notify }) {
     note.textContent = msg
     tabs.inert = body.inert = el('mixSave').disabled = el('mixClose').disabled = on
   }
-  const types = { video: '视频', audio: '音频', subtitle: '字幕', motion: 'Motion' }
+  const types = { video: '补充视频', audio: '音频', subtitle: '字幕', motion: 'Motion' }
   function addMarker() {
     const mark = { id: uid(), time: +video.currentTime.toFixed(3), title: '新章节', color: '#64bcff' }
     doc.chapters.push(mark)
@@ -61,13 +62,14 @@ export function mixer({ req, video, prepare, seek, notify }) {
     tabs.replaceChildren()
     body.replaceChildren()
     for (const [k, title] of Object.entries({
-      tracks: '独立轨道',
+      tracks: '合成对象',
       chapters: '章节标记',
       settings: '工程规格',
     }))
       btn(tabs, title, () => draw(k), page === k)
     if (page === 'settings') {
       const cfg = doc.settings
+      field(row(body), '显示独立字幕轴（仅影响编辑界面）', view, 'subtitles', 'checkbox')
       const presets = row(body)
       for (const [title, w, h, f] of [
         ['1080p30', 1920, 1080, 30],
@@ -161,11 +163,11 @@ export function mixer({ req, video, prepare, seek, notify }) {
     )
     const t = doc.tracks[selected]
     if (!t) {
-      node('p', body, '添加轨道后可在播放头插入素材。视频按列表顺序叠加，后面的画面在上层。')
+      node('p', body, '选择对象类型，在播放头插入素材。补充视频归入 Motion，后添加的组显示在上层。')
       return
     }
     const r = row(body)
-    field(r, '轨道名', t, 'name', 'text', t.id)
+    field(r, '分组名', t, 'name', 'text', t.id)
     field(r, '隐藏', t, 'hidden', 'checkbox')
     const av = ['video', 'audio'].includes(t.type)
     if (av) field(r, '静音', t, 'muted', 'checkbox')
@@ -183,8 +185,8 @@ export function mixer({ req, video, prepare, seek, notify }) {
           draw(page)
         }
       })
-    btn(r, '删除轨道', () => {
-      if (t.clips.length && !confirm('删除此轨道及片段？应用后可从历史恢复。')) return
+    btn(r, '删除组', () => {
+      if (t.clips.length && !confirm('删除此组及片段？应用后可从历史恢复。')) return
       doc.tracks.splice(selected, 1)
       selected = 0
       draw(page)
@@ -249,7 +251,7 @@ export function mixer({ req, video, prepare, seek, notify }) {
       }
     })
   }
-  async function open(which = 'tracks', index = 0, add = false) {
+  async function open(which = 'tracks', index = 0, add = false, focus = {}) {
     if (dialog.open) return
     dialog.showModal()
     tabs.replaceChildren()
@@ -261,10 +263,23 @@ export function mixer({ req, video, prepare, seek, notify }) {
       if (doc.rev !== rev) throw Error('工程已更新，请重新打开')
       before = structuredClone(doc)
       assets = (await req('sequence')).assets
+      view = {subtitles:subtitlesVisible()}
       selected = index
+      if (focus.type) {
+        selected = doc.tracks.findIndex(t => t.type === focus.type && !t.locked)
+        if (selected < 0) {
+          selected = doc.tracks.length
+          doc.tracks.push({type:focus.type, name:types[focus.type], id:uid(), clips:[]})
+        }
+      }
       state(false)
       if (add) addMarker()
       else draw(which)
+      if (focus.position != null) {
+        const group = body.querySelectorAll('section')[focus.position]
+        group?.scrollIntoView({block:'nearest'})
+        group?.querySelector('input')?.focus({preventScroll:true})
+      }
     } catch (e) {
       state(false, e.message)
       el('mixSave').disabled = true
@@ -280,6 +295,10 @@ export function mixer({ req, video, prepare, seek, notify }) {
       const payload = { rev: doc.rev }
       for (const key of ['tracks', 'chapters', 'settings', 'muteSource', 'hideSource', 'background'])
         if (JSON.stringify(doc[key]) !== JSON.stringify(before[key])) payload[key] = doc[key]
+      if (view.subtitles !== subtitlesVisible()) {
+        payload.rev = await setSubtitles(view.subtitles)
+        doc.rev = payload.rev
+      }
       if (Object.keys(payload).length === 1) {
         dialog.close()
         state(false)

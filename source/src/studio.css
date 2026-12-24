@@ -1,5 +1,5 @@
 html,body.studio{background:#0f1218;color:#c3d0e2;font:13px "Microsoft YaHei UI",sans-serif;margin:0;--line:#303947;--blue:#71b5ff;--sub:#94a5bd;--ink:#d1def1;min-width:960px}
-body.studio{height:100vh;display:grid;grid-template-rows:54px minmax(370px,1fr) 210px;gap:6px;padding:0 8px 7px}
+body.studio{height:100vh;display:grid;grid-template-rows:54px minmax(310px,1fr) var(--timeline-height,177px);gap:6px;padding:0 8px 7px}
 .studio header,.studio main{max-width:none;width:100%;padding:0;margin:0}
 .studio header{height:54px;gap:12px;padding:0 12px;border-bottom:1px solid #293342}
 .studio .brand{font-size:19px;color:#e0efff;gap:8px}
@@ -45,7 +45,11 @@ body.studio{height:100vh;display:grid;grid-template-rows:54px minmax(370px,1fr) 
 #motionEdit{display:flex;flex-direction:column;padding:11px;gap:10px}
 #codeBox{resize:none;flex:1;width:100%;background:#0d131e;color:#a4e4dd;outline:none;border:1px solid #2d3e53;border-radius:6px;padding:12px;font:13px/1.65 Consolas,monospace;tab-size:2}
 #result{color:#fbcb84}.hint{color:#88a0bd;font:12px/1.6 Consolas,monospace}
-#dock{display:grid;grid-template-rows:41px 1fr;overflow:hidden}
+#dock{display:grid;position:relative;grid-template-rows:41px minmax(0,1fr);overflow:visible;border-radius:9px}
+#dock>.bar{overflow-x:auto;scrollbar-width:none;white-space:nowrap;border-bottom:1px solid #2a3442}
+#dock>.bar>*{flex-shrink:0}
+#dock>.bar button{background:transparent;color:#b3c3d8}
+#dock>.bar button:hover,#dock>.bar button.picked{background:#253952;color:#92d1ff}
 #dock .bar{padding:5px 10px;gap:6px}#tc{font:600 16px Consolas;color:#82d6ff;margin:0 12px 0 4px}
 #dock button{padding:4px 9px}#zoomTime{width:96px}#selection{font:12px Consolas;color:#f0c372}
 #lanes{position:relative;overflow:hidden}#tracks{width:100%;height:100%;display:block;cursor:crosshair;touch-action:none}
@@ -159,11 +163,27 @@ body.studio{height:100vh;display:grid;grid-template-rows:54px minmax(370px,1fr) 
 @media(max-width:1230px){#dock #device,#dock #selection,#dock #followTime{display:none}#dock #tc{font-size:13px;margin:0}#dock button{padding:4px 6px}}
 
 #trackLabels{position:absolute;left:0;top:0;width:88px;z-index:2}
-#dock #trackLabels button{position:absolute;left:0;width:88px;height:32px;padding:0 4px 0 7px;text-align:left;white-space:pre;overflow:hidden;text-overflow:ellipsis;font:12px "Microsoft YaHei UI",sans-serif;color:#c1cfe2;background:#1b2331;border:0;border-radius:0}
-#dock #trackLabels [data-group]::before{content:'▸';display:inline-block;width:13px;color:#9fbbd9}
-#dock #trackLabels [aria-expanded=true]::before{content:'▾';color:#71c4ff}
+#dock #trackLabels button{position:absolute;left:0;width:88px;height:32px;justify-content:flex-start;gap:0;padding:0 4px 0 7px;text-align:left;white-space:pre;overflow:hidden;text-overflow:ellipsis;font:12px "Microsoft YaHei UI",sans-serif;color:#c1cfe2;background:#1b2331;border:0;border-radius:0}
+#dock #trackLabels button::before{content:'';display:inline-block;width:3px;height:12px;margin-right:7px;vertical-align:-2px;border-radius:2px;background:var(--accent)}
+#dock #trackLabels [aria-expanded]::after{content:'⌃';position:absolute;right:6px;color:#93aac6}
+#dock #trackLabels [aria-expanded=true]::after{transform:rotate(180deg);color:#71c4ff}
 #dock #trackLabels button:disabled{opacity:1;cursor:default}
-#dock #trackLabels button:disabled::before{visibility:hidden}
-#dock #trackLabels [data-track]{padding-left:19px;background:#161e2a;font-size:11px;color:#a7bbd4}
+#compositionBubble{--tint:#bca2f7;--surface:#41345f;position:absolute;z-index:12;bottom:calc(100% + 9px);left:0;right:0;background:#171e29;box-shadow:0 12px 36px #03091180,0 0 0 1px #404d62;border-radius:10px;color:#d5e0ef;animation:riseBubble .13s ease-out}
+#compositionBubble[data-kind=audio]{--tint:#64d9c7;--surface:#184943}
+@keyframes riseBubble{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){#compositionBubble{animation:none}}
+#compositionBubble::after{content:'';position:absolute;bottom:-6px;left:38px;width:11px;height:11px;background:#171e29;border:solid #404d62;border-width:0 1px 1px 0;transform:rotate(45deg)}
+.compositionTitle{height:36px;display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;border-bottom:1px solid #2b3544}
+.compositionTitle strong{font-size:12px;color:var(--tint)}
+.compositionTitle small,.blockSpace{font-size:12px;color:#90a4bc}
+.compositionTitle button{background:#242e3d}
+.blockScroll{margin-left:88px;overflow:auto;overflow-x:hidden;max-height:32vh;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#485870 transparent}
+.blockSpace{position:relative;overflow:clip;line-height:40px;background:#111822;border-radius:0 0 9px 0;text-align:center}
+#dock .timeBlock{box-sizing:border-box;position:absolute;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;height:29px;display:block;line-height:27px;padding:0;text-indent:7px;text-align:left;color:#edf3fc;background:var(--surface);border:0;border-radius:5px;box-shadow:inset 2px 0 var(--tint),inset 0 0 0 1px #ffffff16;touch-action:none;user-select:none;transition:none}
+#dock .timeBlock[aria-readonly=true]{cursor:default}
+#dock .timeBlock.dim{opacity:.6}
+#dock .timeBlock:is(:hover,:focus-visible,.dragging){outline:1px solid var(--tint);outline-offset:-1px;filter:brightness(1.22);z-index:1}
+#dock .timeBlock.dragging{cursor:grabbing}
+.bubbleHead{position:absolute;left:0;top:36px;bottom:0;width:2px;background:#ff785e;pointer-events:none;z-index:2}
 #dock #trackLabels button:enabled:hover,#dock #trackLabels [aria-expanded=true]{background:#25374e;color:#e3f3ff}
 #dock #trackLabels button:focus-visible{outline:1px solid #65bbff;outline-offset:-2px}

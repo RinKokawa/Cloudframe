@@ -1,3 +1,4 @@
+import {clipBlocks} from './timeBlocks.js'
 import {trackGroups} from './trackGroups'
 import {mixer} from './mixer'
 import {arrange} from './arrange'
@@ -69,9 +70,11 @@ export function startStudio(ui){
  el('library').onchange=e=>leave('/edit/'+e.target.value)
  brand.onclick=()=>leave('/')
  const arrangeMedia=arrange({req,video:v,getLayers:()=>layers,change:list=>{layers=list;window.studioSave();lastPaint=-1;dirty=true;tick()},prepare,seek:t=>seekTo(t)})
- const openMixer=mixer({req,video:v,prepare,seek:t=>seekTo(t),notify:toast})
+ const subtitlesVisible=()=>data.showSubtitleLane ?? (tl.tracks.some(t=>t.type==='subtitle'&&t.clips.length>0)||rows.some((r,i)=>!!(zh(i)||txt(i))))
+ const openMixer=mixer({req,video:v,prepare,seek:t=>seekTo(t),notify:toast,subtitlesVisible,
+  setSubtitles:async value=>{data.showSubtitleLane=value;window.studioSave();tick();return prepare()}})
  const tl=YF.timeline,cfg=tl.settings
- el('loopPt').insertAdjacentHTML('afterend','<button id="mixOpen">＋ 轨道</button><button id="mixMarks">章节 M</button><button id="mixCfg">规格</button>')
+ el('loopPt').insertAdjacentHTML('afterend','<button id="mixOpen">＋ 对象</button><button id="mixMarks">章节 M</button><button id="mixCfg">规格</button>')
  el('mixOpen').onclick=()=>openMixer()
  el('mixMarks').onclick=()=>openMixer('chapters')
  el('mixCfg').onclick=()=>openMixer('settings')
@@ -81,7 +84,36 @@ export function startStudio(ui){
  const jump=()=>seekTo(+resume)
  if(v.readyState)queueMicrotask(jump);else v.addEventListener('loadedmetadata',jump,{once:true})
  }
- const layout=trackGroups(el('lanes'),tl.tracks,i=>openMixer('tracks',i),()=>{dirty=true;tick()})
+ const layout=trackGroups(el('lanes'),{
+  x:t=>X(t),length:()=>length(),pause:()=>v.pause(),error:toast,
+  wheel:(e,x)=>timelineWheel(e,x),seek:x=>{v.pause();seekTo(at(x))},
+  add:type=>openMixer('tracks',0,false,{type}),
+  edit:item=>{
+   if(item.clip)return openMixer('tracks',item.index,false,{position:item.position})
+   if(item.layer?.manual)return arrangeMedia('card',item.index)
+   if(item.layer)return one('[data-tab=motion]').click()
+   seekTo(item.start)
+  },
+  async commit(item,next){
+   if(item.locked||renderBusy)return
+   if(item.layer){
+    if(layers[item.index]!==item.layer)throw Error('对象已更新，请重试')
+    Object.assign(item.layer,next)
+    window.studioSave();tick()
+    return
+   }
+   const version=await prepare()
+   const tracks=structuredClone(tl.tracks)
+   const clip=tracks[item.index].clips[item.position]
+   clip.start=next.start;clip.duration=next.end-next.start
+   if(next.offset!=null)clip.offset=next.offset
+   const saved=await req('batch',{rev:version,tracks})
+   rev=saved.rev
+   sessionStorage.setItem('cf.mix.'+YF.id,String(v.currentTime))
+   sessionStorage.setItem('cf.bubble.'+YF.id,JSON.stringify({type:tracks[item.index].type==='audio'?'audio':'motion',start,span,zoom:el('zoomTime').value}))
+   location.reload()
+  }
+ })
  const [motionLane,videoLane,subtitleLane,audioLane]=layout.sections
  const isCaption=(y,t)=>layout.hit(y)===subtitleLane&&rows.some((r,i)=>r.a<=t&&t<r.b&&(zh(i)||txt(i)))
   cv.addEventListener('contextmenu',e=>{if(e.offsetY<26){e.preventDefault();seekTo(at(e.offsetX));openMixer('chapters',0,true)}})
@@ -221,6 +253,14 @@ export function startStudio(ui){
  })
  function drawTracks(){
   const w=cv.clientWidth,h=cv.clientHeight,d=devicePixelRatio
+  const subs=subtitlesVisible()
+  motionLane.items=layers.map((layer,index)=>({layer,index,start:layer.start,end:layer.end,
+   name:layer.style?.title||layer.style?.text||layer.style?.asset?.split('/').pop()||layer.type}))
+  for(const [a,b,k] of [...creditSlots,...placements])if(rows[a-1]&&rows[b-1])
+   motionLane.items.push({start:rows[a-1].a,end:Math.max(rows[b-1].b,rows[a-1].a+2.6),name:creditInfo[k]?.[1]||'资料卡',locked:true})
+  motionLane.items.push(...clipBlocks(tl.tracks,'motion'))
+  audioLane.items=clipBlocks(tl.tracks,'audio')
+  layout.update(subs)
   cv.width=Math.round(w*d);cv.height=Math.round(h*d);gc.scale(d,d)
   const rect=ui.batch(gc,w,h)
   function label(v,x,y,c='#b7c6da',max=20000){gc.fillStyle=c;gc.fillText(v,x,y,max)}
@@ -248,24 +288,37 @@ export function startStudio(ui){
    block(cursor,next,videoLane.y,'#22635c',c.asset==='@source'?'原片':c.asset.split('/').pop())
    cursor=next
   }
-  for(const l of layers)block(l.start,l.end,motionLane.y,'#644392',l.style?.title||l.style?.text||l.style?.asset?.split('/').pop()||l.type)
-  for(let [a,b,k] of [...creditSlots,...placements])if(rows[b-1])block(rows[a-1].a,Math.max(rows[b-1].b,rows[a-1].a+2.6),motionLane.y,'#77542d',creditInfo[k]?.[1]||'资料卡')
-  for(let i=0;i<rows.length;i++){const r=rows[i];if(r.a>start+span)break;if(r.b<start)continue;if(zh(i)||txt(i))block(r.a,r.b,subtitleLane.y,'#244f8b',zh(i)||txt(i))}
-  for(let x=88;x<w;x++){let a=Math.floor(at(x)*100),b=Math.ceil(at(x+1)*100),amp=0;for(let i=a;i<b;i+=Math.max(1,Math.floor((b-a)/30)))amp=Math.max(amp,peaks[i]||0);let y=1+amp/19;rect(x,audioLane.y+14-y,1,y*2,'#4cc7b6')}
-  for(const group of layout.sections){
-   for(const child of group.children){
-    const tr=child.track
-    for(const c of tr.clips){
-     const end=c.start+c.duration
-     if(end<start||c.start>start+span)continue
-     const name=c.text||c.asset?.split('/').pop()||c.kind||tr.id
-     const color=tr.hidden?'#3e434c':group.color
-     if(group.expanded)block(c.start,end,child.y,color,name)
-     else if(group===motionLane&&!layers.length&&!creditSlots.length&&!placements.length||group===subtitleLane&&!rows.some((r,i)=>r.a<end&&r.b>c.start&&(zh(i)||txt(i))))block(c.start,end,group.y,color,name)
-     else rect(X(c.start),group.y+24,Math.max(1,X(end)-X(c.start)-1),4,tr.hidden?'#555968':'#7dcafa')
+  // Summarize concurrent objects, without changing their drawing order.
+  function summary(lane,colors,height){
+   const events=[]
+   for(const item of lane.items){
+    if(item.end<=start||item.start>=start+span)continue
+    events.push([item.start,1,item],[item.end,-1,item])
+   }
+   let previous=start
+   const active=new Set()
+   for(const [time,change,item] of events.sort((a,b)=>a[0]-b[0])){
+    const count=active.size
+    if(count&&time>previous){
+     const x=Math.max(88,X(previous))
+     rect(x,lane.y,Math.max(1,X(time)-x-1),height,colors[Math.min(count,colors.length)-1])
+     if(lane===motionLane&&X(time)-x>36){
+      const name=count>1?count+' 个对象':active.values().next().value.name
+      gc.save();gc.beginPath();gc.rect(x,lane.y,X(time)-x-5,height);gc.clip()
+      label(name,x+6,lane.y+19,'#e7dcff');gc.restore()
+     }
     }
+    if(change>0)active.add(item);else active.delete(item)
+    previous=time
    }
   }
+  summary(motionLane,['#48396b','#674e9a','#8560bd','#a078d9'],28)
+  if(subs){
+   for(const c of clipBlocks(tl.tracks,'subtitle'))block(c.start,c.end,subtitleLane.y,'#34517a',c.name)
+   for(let i=0;i<rows.length;i++){const r=rows[i];if(r.a>start+span)break;if(r.b<start)continue;if(zh(i)||txt(i))block(r.a,r.b,subtitleLane.y,'#244f8b',zh(i)||txt(i))}
+  }
+  summary(audioLane,['#17403f','#1c5755','#276e63'],28)
+  for(let x=88;x<w;x++){let a=Math.floor(at(x)*100),b=Math.ceil(at(x+1)*100),amp=0;for(let i=a;i<b;i+=Math.max(1,Math.floor((b-a)/30)))amp=Math.max(amp,peaks[i]||0);let y=1+amp/19;rect(x,audioLane.y+14-y,1,y*2,'#4cc7b6')}
   if(cut[0]!=null||cut[1]!=null){let l=X(cut[0]??0),r=X(cut[1]??length());rect(l,22,r-l,3,'#f1c375');rect(l,25,r-l,h-25,'#ffc76012')}
   gc.restore();rect(0,0,88,h,'#191e29')
   el('selection').textContent=cut.some(x=>x!==null)?fmt(ms(cut[0]||0))+' – '+fmt(ms(cut[1]??length())):''
@@ -278,9 +331,14 @@ export function startStudio(ui){
   if(auto&&!drag&&(t<start||t>start+span*.94&&start+span<length()-.01)){start=limit(t-span*.18,0,length()-span);dirty=true}
   if(dirty)drawTracks()
   head=X(t);el('headLine').hidden=head<88||head>cv.clientWidth;el('headLine').style.transform='translateX('+head+'px)'
+  layout.playhead(head)
   el('tc').textContent=fmt(ms(t));drawFx(t)
  }
- cv.onwheel=e=>{if(el('lanes').scrollHeight>el('lanes').clientHeight&&!e.ctrlKey&&!e.shiftKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX))return;e.preventDefault();if(e.ctrlKey){el('zoomTime').value=+el('zoomTime').value+Math.sign(e.deltaY)*4;zoomAt((e.offsetX-88)/(cv.clientWidth-88))}else{scrollFollow(false);start=limit(start+(e.deltaX||e.deltaY)*span/1400,0,length()-span);dirty=true;tick()}}
+ function timelineWheel(e,x){
+  if(e.ctrlKey){el('zoomTime').value=+el('zoomTime').value+Math.sign(e.deltaY)*4;zoomAt((x-88)/(cv.clientWidth-88))}
+  else{scrollFollow(false);start=limit(start+(e.deltaX||e.deltaY)*span/1400,0,length()-span);dirty=true;tick()}
+ }
+ cv.onwheel=e=>{e.preventDefault();timelineWheel(e,e.offsetX)}
  cv.onpointerdown=e=>{if(e.button!==0)return;
   if(e.offsetX<88)return
   v.pause();cv.setPointerCapture(e.pointerId);let t=at(e.offsetX);drag={seek:true}
@@ -323,16 +381,11 @@ export function startStudio(ui){
   if(drag?.seek&&drag.dest!=null)seekTo(drag.dest);if(drag&&!drag.seek){const i=drag.i;data.times??={};data.times[i]=[ms(rows[i].a),ms(rows[i].b)];window.studioSave();render();sync(true)}drag=null}
  cv.ondblclick=e=>{let t=at(e.offsetX);if(e.offsetY<23)return openMixer('chapters');const lane=layout.hit(e.offsetY)
  if(!lane)return
- if(lane.track)return openMixer('tracks',lane.index)
- if(!lane.expanded&&!isCaption(e.offsetY,t)){
-  const match=lane.children.findLast(child=>child.track.clips.some(c=>c.start<=t&&t<c.start+c.duration))
-  if(match)return openMixer('tracks',match.index)
- }
  if(lane===videoLane)return arrangeMedia('main')
- if(lane===motionLane){
-  const i=layers.findLastIndex(l=>l.start<=t&&t<l.end)
-  if(i<0||layers[i].manual)return arrangeMedia('card',i)
-  return one('[data-tab=motion]').click()
+ if(lane===motionLane||lane===audioLane)return layout.show(lane)
+ if(!isCaption(e.offsetY,t)){
+  const match=clipBlocks(tl.tracks,'subtitle').findLast(c=>c.start<=t&&t<c.end)
+  if(match)return openMixer('tracks',match.index,false,{position:match.position})
  }
  if(isCaption(e.offsetY,t)){let i=rows.findIndex(r=>r.a<=t&&t<=r.b);if(i>=0)edit(i)}}
  el('bottom').parentElement.insertAdjacentHTML('afterend','<label>水平<input id="posX" type="range" min="0" max="100"><output id="posOut"></output></label>')
@@ -349,7 +402,15 @@ export function startStudio(ui){
   }
  }).observe(base.parentElement)
  v.addEventListener('seeked',tick);v.addEventListener('pause',tick)
- v.addEventListener('loadedmetadata',()=>{const t=Number(localStorage.getItem(key+'.pos')??localStorage.getItem('yunframe.'+YF.id+'.1.pos'));if(!location.hash&&t>0&&t<length()-.2)seekTo(t);if(!code&&!box.dataset.modified)box.value=sample();zoomAt(0);tick()})
+ v.addEventListener('loadedmetadata',()=>{const t=Number(localStorage.getItem(key+'.pos')??localStorage.getItem('yunframe.'+YF.id+'.1.pos'));if(!location.hash&&t>0&&t<length()-.2)seekTo(t);if(!code&&!box.dataset.modified)box.value=sample();zoomAt(0);tick()
+  const keyBubble='cf.bubble.'+YF.id, saved=sessionStorage.getItem(keyBubble)
+  if(saved){
+   sessionStorage.removeItem(keyBubble)
+   const view=JSON.parse(saved)
+   el('zoomTime').value=view.zoom;span=Math.min(length(),view.span);start=limit(view.start,0,length()-span)
+   dirty=true;tick();layout.show(view.type==='audio'?audioLane:motionLane)
+  }
+ })
  setInterval(()=>{if(v.currentTime)localStorage.setItem(key+'.pos',v.currentTime)},2000)
  function animate(){if(!v.paused)tick();requestAnimationFrame(animate)}animate()
  status('已保存')

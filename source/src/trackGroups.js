@@ -1,64 +1,146 @@
+import {packBlocks, retime} from './timeBlocks.js'
+
 const groups = [
-  ['motion','M','Motion','#644392'],
-  ['video','V','视频','#22635c'],
-  ['subtitle','T','字幕','#244f8b'],
-  ['audio','A','音频','#27606f']
+  ['motion','Motion','#b995ff'], ['video','视频','#64d4bf'],
+  ['subtitle','字幕','#80baff'], ['audio','音频','#53d6bf']
 ]
 
-// Each header owns the original lane. Extra tracks keep their source indexes,
-// so grouping never changes compositing order or saves a project revision.
-export function trackGroups(container, tracks, open, refresh) {
-  const labels=document.createElement('div')
-  labels.id='trackLabels'
+export function trackGroups(container, api) {
+  const dock = container.parentElement
+  const labels = document.createElement('div')
+  labels.id = 'trackLabels'
   container.append(labels)
-  const expanded=new Set()
-  const sections=groups.map(([type,letter,title,color])=>({
-    type,letter,title,color,
-    children:tracks.flatMap((track,index)=>track.type===type?[{track,index,type,color}]:[])
-  }))
-  const layout={sections,rows:[],hit:y=>layout.rows[Math.floor((y-27)/34)]}
-  function add(entry,label,action){
-    entry.y=29+34*layout.rows.length
-    layout.rows.push(entry)
-    const button=document.createElement('button')
-    button.style.top=(entry.y-2)+'px'
-    button.textContent=label
-    button.onclick=action
-    button.title=label
+  const bubble = document.createElement('section')
+  bubble.id = 'compositionBubble'
+  bubble.hidden = true
+  bubble.innerHTML = `<div class="compositionTitle"><strong></strong><small></small><span class="grow"></span><button title="添加对象">＋ 添加</button><button aria-label="收起合成面板">×</button></div>
+    <div class="blockScroll"><div class="blockSpace"></div></div><i class="bubbleHead"></i>`
+  dock.append(bubble)
+  const space = bubble.querySelector('.blockSpace'), head = bubble.querySelector('i')
+  const [add,close] = bubble.querySelectorAll('button')
+  let active, gesture, saving = false, showSubs, lastHead = -1
+  const sections = groups.map(([type,title,color]) => {
+    const button = document.createElement('button')
+    button.dataset.group = type
+    button.style.setProperty('--accent',color)
+    button.textContent = title
+    const section = {type,title,button,items:[]}
+    if (type === 'motion' || type === 'audio') {
+      button.setAttribute('aria-controls',bubble.id)
+      button.setAttribute('aria-expanded','false')
+      button.onclick = () => show(active === section ? null : section)
+    } else button.disabled = true
     labels.append(button)
-    return button
-  }
-  function render(){
-    labels.replaceChildren()
-    layout.rows=[]
-    for(const group of sections){
-      const {type,title,children}=group
-      group.expanded=expanded.has(type)
-      const button=add(group,group.letter+'  '+title,()=>{
-        if(group.expanded)expanded.delete(type)
-        else expanded.add(type)
-        render()
-        labels.querySelector('[data-group="'+type+'"]').focus({preventScroll:true})
-        refresh()
-      })
-      button.dataset.group=type
-      button.disabled=!children.length
-      button.setAttribute('aria-expanded',String(group.expanded))
-      button.title=children.length?(group.expanded?'折叠':'展开')+title+' · '+children.length+' 条子轨':title+' · 暂无子轨'
-      if(!group.expanded)continue
-      for(const child of children){
-        const t=child.track
-        const sub=add(child,(t.locked?'🔒 ':t.hidden?'○ ':t.muted?'× ':'')+(t.name||t.id),()=>open(child.index))
-        sub.dataset.track=t.id
-        sub.title+=' · '+t.clips.length+' 个片段'
+    return section
+  })
+  const layout = {sections,rows:[],show,update,playhead,hit:y=>layout.rows[Math.floor((y-27)/34)]}
+  function update(subs) {
+    if (subs !== showSubs) {
+      showSubs = subs
+      layout.rows = sections.filter(s => s.type !== 'subtitle' || subs)
+      for (const s of sections) {
+        const i = layout.rows.indexOf(s)
+        s.button.hidden = i < 0
+        s.y = 29 + 34*i
+        s.button.style.top = s.y-2+'px'
       }
+      document.body.style.setProperty('--timeline-height',75+34*layout.rows.length+'px')
     }
-    const height=29+layout.rows.length*34
-    container.style.overflowY=expanded.size?'auto':'hidden'
-    for(const id of ['tracks','gpu','headLine'])document.getElementById(id).style.height=height+'px'
-    document.body.style.gridTemplateRows=expanded.size?'54px minmax(310px,1fr) min('+Math.min(height+46,400)+'px,40vh)':''
-    if(!expanded.size)container.scrollTop=0
+    if (active && !gesture) render()
   }
-  render()
+  function show(section) {
+    if (gesture || saving) return
+    active = section
+    bubble.hidden = !active
+    for (const s of sections) if (!s.button.disabled) s.button.setAttribute('aria-expanded',String(s === active))
+    if (!active) return
+    bubble.dataset.kind = active.type
+    bubble.querySelector('strong').textContent = active.title+' 合成'
+    space.parentElement.scrollTop = 0
+    render()
+  }
+  close.onclick = () => show(null)
+  add.onclick = () => api.add(active.type)
+  document.addEventListener('keydown', e => {
+    if (!active || e.key !== 'Escape' || document.querySelector('dialog[open]')) return
+    if (gesture) {gesture = null; render()}
+    else show(null)
+  })
+  function playhead(x) {
+    lastHead = x
+    if (!active) return
+    head.hidden = x < 88 || x > container.clientWidth
+    head.style.transform = `translateX(${x}px)`
+  }
+  function position(node, item) {
+    const left = api.x(item.start), right = api.x(item.end)
+    node.style.left = left-88+'px'
+    node.style.width = Math.max(2,right-left-1)+'px'
+    node.title = `${item.name} · ${item.start.toFixed(3)} – ${item.end.toFixed(3)} s` + (item.locked ? ' · 只读' : ' · 拖动移动，双击编辑')
+  }
+  function render() {
+    const visible = active.items.filter(item=>api.x(item.end)>88 && api.x(item.start)<container.clientWidth)
+    const {blocks,depth} = packBlocks(visible)
+    space.replaceChildren()
+    space.style.height = Math.max(1,depth)*33+8+'px'
+    bubble.querySelector('small').textContent = `${active.items.length} 个对象  ·  拖动调整时间，双击编辑`
+    playhead(lastHead)
+    if (!blocks.length) space.textContent = active.items.length ? '当前时间范围内没有对象' : '暂无对象，点击「＋ 添加」开始编排'
+    for (const {item,level} of blocks) {
+      const node = document.createElement('button')
+      node.className = 'timeBlock'
+      node.setAttribute('aria-readonly',String(!!item.locked))
+      node.textContent = (item.locked?'▧ ':'')+item.name
+      node.classList.toggle('dim',!!item.dim)
+      node.style.top = 4+level*33+'px'
+      position(node,item)
+      node.ondblclick = () => api.edit(item)
+      node.onkeydown = e => {if(e.key==='Enter')api.edit(item)}
+      node.onpointerdown = e => {
+        if (e.button || gesture || saving) return
+        api.pause()
+        if (item.locked) return
+        const rect = node.getBoundingClientRect(), pad = Math.min(7,rect.width/4)
+        const edge = e.clientX < rect.left+pad ? 'left' : e.clientX > rect.right-pad ? 'right' : 'move'
+        gesture = {node,x:e.clientX,edge,id:e.pointerId}
+        node.setPointerCapture(e.pointerId)
+      }
+      node.onpointermove = e => {
+        const g = gesture
+        if (!g || g.node !== node || g.id !== e.pointerId) {
+          if (!item.locked) node.style.cursor = Math.min(e.offsetX,node.offsetWidth-e.offsetX)<Math.min(7,node.offsetWidth/4)?'ew-resize':'grab'
+          return
+        }
+        const dx = e.clientX-g.x
+        if (!g.next && Math.abs(dx)<3) return
+        g.next = retime(item,g.edge,dx/(api.x(1)-api.x(0)),api.length())
+        node.classList.add('dragging')
+        position(node,{...item,...g.next})
+        bubble.querySelector('small').textContent = `${g.next.start.toFixed(3)} – ${g.next.end.toFixed(3)} s`
+      }
+      node.onlostpointercapture = async e => {
+        if (gesture?.node !== node || gesture.id !== e.pointerId) return
+        const {next} = gesture
+        gesture = null
+        if (!next) return
+        saving = true
+        bubble.inert = true
+        try {await api.commit(item,next)}
+        catch (error) {api.error(error.message)}
+        finally {saving = false; bubble.inert = false; render()}
+      }
+      node.onpointercancel = () => {gesture = null; render()}
+      space.append(node)
+    }
+  }
+  space.onpointerdown = e => {
+    if (e.target === space && !e.button) api.seek(e.clientX-container.getBoundingClientRect().left)
+  }
+  bubble.addEventListener('wheel',e => {
+    if (gesture || saving) {e.preventDefault();return}
+    if (!e.ctrlKey && !e.shiftKey && !e.deltaX && space.scrollHeight > space.parentElement.clientHeight) return
+    e.preventDefault()
+    api.wheel(e,e.clientX-container.getBoundingClientRect().left)
+  },{passive:false})
   return layout
 }

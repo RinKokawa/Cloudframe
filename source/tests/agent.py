@@ -323,22 +323,29 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             p.wait_for_selector("#trackLabels [data-group]")
             groups=p.locator("#trackLabels [data-group]")
             assert groups.count()==4 and p.locator("#trackLabels [data-track]").count()==0
-            for kind in ["motion","video","subtitle","audio"]:
-                p.click('#trackLabels [data-group="'+kind+'"]')
-            assert p.locator("#trackLabels [data-track]").count()==4
-            assert p.locator("#trackLabels [data-track]").evaluate_all("items=>items.map(x=>x.dataset.track)")==["m","v","t","a"]
-            p.click('#trackLabels [data-track="a"]')
+            dock=p.locator('#dock').bounding_box()
+            p.click('#trackLabels [data-group="motion"]')
+            bubble=p.locator('#compositionBubble')
+            assert bubble.bounding_box()['y'] < dock['y']
+            assert p.locator('#dock').bounding_box()==dock
+            assert p.locator('#trackLabels [data-track]').count()==0
+            assert bubble.locator('.timeBlock').count()>=3
+            assert bubble.get_by_text('cover.jpg',exact=True).count()==1
+            p.click('#trackLabels [data-group="audio"]')
+            assert p.locator('#dock').bounding_box()==dock
+            assert bubble.locator('.timeBlock').count()==1
+            bubble.locator('.timeBlock').dblclick()
             p.wait_for_selector("#mixBody section")
             assert "voice.wav" in p.locator("#mixBody section").first.inner_text()
             p.click("#mixClose")
-            p.locator("#tracks").click(position={"x":120,"y":177},button="right")
+            p.keyboard.press('Escape')
+            assert not bubble.is_visible()
+            p.locator("#tracks").click(position={"x":120,"y":110},button="right")
             p.wait_for_selector("#commands")
             p.keyboard.press("Escape")
-            for kind in ["audio","subtitle","video","motion"]:
-                p.click('#trackLabels [data-group="'+kind+'"]')
-            assert p.locator("#trackLabels [data-track]").count()==0
+            assert p.locator('#dock').bounding_box()==dock
             assert call("getTimeline")["rev"]==saved["rev"]
-            print("Four folded rows, ordered children, audio editor, shifted cue menu and revision OK")
+            print("Fixed dock, floating Motion and audio objects, subtitle menu and revision OK")
             p.click("#mixOpen")
             p.wait_for_selector("#mixBody section")
             p.click("#mixClose")
