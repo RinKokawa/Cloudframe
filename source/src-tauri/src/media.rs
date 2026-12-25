@@ -17,6 +17,11 @@ pub async fn video(path: PathBuf, range: &str) -> R<Response> {
         "png" => "image/png",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "wav" => "audio/wav",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "flac" => "audio/flac",
+        "aac" => "audio/aac",
         _ => "video/mp4",
     };
     let mut f = tokio::fs::File::open(path).await?;

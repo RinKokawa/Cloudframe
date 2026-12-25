@@ -8,6 +8,7 @@ const actors:Record<string,string>={agent:'Agent',user:'我',external:'外部文
 const when=(v:Entry)=>new Date(v.time).toLocaleString('zh-CN',{hour12:false})
 const print=(v:unknown)=>v==null?'—':typeof v==='string'?v:JSON.stringify(v,null,2)
 
+import {Icon} from './icons'
 export function History({project,prepare}:{project:string,prepare:()=>Promise<number>}){
  const dialog=useRef<HTMLDialogElement>(null)
  const [log,setLog]=useState<Log>()
@@ -76,7 +77,7 @@ export function History({project,prepare}:{project:string,prepare:()=>Promise<nu
     {log?.entries.filter(e=>!filter||e.kind==='snapshot').map(e=>
      <button key={e.id} disabled={busy} aria-pressed={e.id===selected?.id} onClick={()=>run(()=>compare(e,to||log.head,log))}>
       <small>#{e.id} · {e.id===log.head?'当前 · ':''}{actors[e.actor]} · {when(e)}</small>
-      {e.kind==='snapshot'?'★ ':''}{e.label}
+      {e.kind==='snapshot'&&<Icon name="star" size={14}/>} {e.label}
      </button>)}
     {filter&&!log?.entries.some(e=>e.kind==='snapshot')&&<p>还没有命名快照</p>}
    </div>

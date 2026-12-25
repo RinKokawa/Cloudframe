@@ -34,43 +34,7 @@ type Home = {
   exports: { name: string; size: number; at: number }[]
 }
 type Data = { projects: Project[]; meta: Record<string, Meta>; home: Home; last: string }
-const paths = {
-  home: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
-  folder: 'M3 6a2 2 0 012-2h5l2 3h7a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2Z',
-  star: 'm12 2 3.1 6.4 7 .9-5.1 5 1.2 7-6.2-3.4-6.2 3.4 1.2-7-5.1-5 7-.9Z',
-  clock: 'M21 12a9 9 0 11-18 0 9 9 0 1118 0 M12 7v5l4 2',
-  bot: 'M12 7V3m-2 0h4M6 7h12a2 2 0 012 2v9a2 2 0 01-2 2H6a2 2 0 01-2-2V9a2 2 0 012-2ZM9 12v2m6-2v2M1 12v3m22-3v3',
-  disk: 'M2 14 6 4h12l4 10v5a1 1 0 01-1 1H3a1 1 0 01-1-1zM2 14h20M6 17h2m3 0h1',
-  plus: 'M12 4v16M4 12h16',
-  arrow: 'm9 5 7 7-7 7',
-  play: 'M6 3v18l15-9Z',
-  panel: 'M3 4h18v16H3z M9 4v16',
-  list: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
-  search: 'M17 10a7 7 0 11-14 0 7 7 0 1114 0m-2 5 6 6',
-  film: 'M3 4h18v16H3Zm4 0v16M17 4v16M3 9h4m10 0h4M3 15h4m10 0h4',
-  pen: 'm4 16 12-12 4 4L8 20l-5 1zm10-10 4 4',
-  update: 'M20 10A8 8 0 104 15m0 0a8 8 0 0014 2M20 4v6h-6',
-  more: 'M4 12h.1m7.9 0h.1m7.9 0h.1',
-  close: 'M6 6l12 12M6 18 18 6',
-}
-type IconName = keyof typeof paths
-function Icon({ name, size = 18, fill = false }: { name: IconName; size?: number; fill?: boolean }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill={fill ? 'currentColor' : 'none'}
-      stroke="currentColor"
-      strokeWidth={name === 'more' ? 4 : 1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d={paths[name]} />
-    </svg>
-  )
-}
+import {Icon} from './icons'
 const nav = {
   home: '工作台',
   folder: '全部工程',
@@ -603,7 +567,7 @@ export function Dashboard() {
                     title="切换排序方向"
                     onClick={() => direction(order === 'asc' ? 'desc' : 'asc')}
                   >
-                    {order === 'asc' ? '↑' : '↓'}
+                    <Icon name={order === 'asc' ? 'arrowUp' : 'arrowDown'}/>
                   </button>
                 </>
               )}

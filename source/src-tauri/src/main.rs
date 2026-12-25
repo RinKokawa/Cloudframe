@@ -188,7 +188,14 @@ async fn route(s: Arc<App>, req: Request) -> R<Response> {
         let file = {
             let db = s.db.lock().unwrap();
             let p = db.get(k).ok_or("工程不存在")?;
-            sequence::asset(p.root(&s.home), params.get("file").ok_or("缺少素材路径")?)?
+            let key = params.get("file").ok_or("缺少素材路径")?;
+            if params.get("scope").is_some_and(|x| x == "user") {
+                sequence::asset(&s.home.join("Library"), key)?
+            } else if key == "@source" {
+                p.video.clone()
+            } else {
+                sequence::asset(p.root(&s.home), key)?
+            }
         };
         return media::video(file, h("range")).await;
     }
@@ -443,7 +450,13 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
             sequence::edit(&s, k, ui, &b)
         };
     }
+    if ui && get && path == "/user-library" {
+        return Ok(ok(json!({"assets":sequence::media_items(&s.home.join("Library"))})));
+    }
     if ui && !get {
+        if let Some(k) = path.strip_prefix("/api/v1/projects/").and_then(|x| x.strip_suffix("/transfer-media")) {
+            return workflow::transfer(&s, k, &b);
+        }
         if let Some(k) = path
             .strip_prefix("/api/v1/projects/")
             .and_then(|x| x.strip_suffix("/pick-media"))
@@ -453,6 +466,9 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
             let file = value.trim().trim_start_matches('\u{feff}');
             if file.is_empty() {
                 return Ok(ok(json!({})));
+            }
+            if b["scope"] == "user" {
+                return workflow::user_import(&s.home, file);
             }
             return workflow::asset(&s, k, &json!({"path":file}));
         }
@@ -617,6 +633,11 @@ fn dispatch(s: Arc<App>, path: &str, get: bool, ui: bool, b: V, q: &str) -> R<Re
     let rev = &d["rev"];
     Ok(match (get, op) {
         (true, "state") => ok(d.clone()),
+        (true, "preview-data") if ui => ok(json!({
+            "rev":rev,
+            "wave":fs::read_to_string(p.wave(&s.home,k)).unwrap_or_default(),
+            "layers":composition::layers(&json!({"tracks":d["tracks"]}), true, true)
+        })),
         (true, "cards") => ok(card_snapshot(p)?),
         (true, "card-images") if p.manifest.is_some() => {
             ok(json!({"version":card_version(p),"images":portable::references(p)?["creditImages"]}))

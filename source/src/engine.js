@@ -1,3 +1,7 @@
+import {chapterRuler} from './chapterRuler'
+import {icon,iconButton} from './icons'
+import {captionInspector} from './captionInspector.js'
+import {workspace} from './workspace.js'
 import {clipBlocks} from './timeBlocks.js'
 import {trackGroups} from './trackGroups'
 import {mixer} from './mixer'
@@ -21,18 +25,14 @@ export function startStudio(ui){
  brand.setAttribute('aria-label','Cloudframe · 返回首页')
  brand.append(...logo.querySelectorAll('svg'),'Cloudframe')
  logo.replaceWith(brand)
- one('header .title').innerHTML='<select id="library" title="切换工程"></select><button id="addFilm">主视频</button><button id="addCard">＋ 资料卡</button>'
+ one('header .title').innerHTML='<select id="library" title="切换工程"></select><button id="addFilm">主视频</button><button id="addCard">资料卡</button>'
  for(let p of YF.projects)if(!p.hidden||p.id===YF.id)el('library').add(new Option(p.name,p.id,false,p.id===YF.id))
- el('saved').before(Object.assign(document.createElement('button'),{id:'hub',textContent:'● API  '+location.port}))
- mount(one('main'),' <div id="rail"><button data-tab="subs" class="picked">字幕</button><button data-tab="looks">字幕样式</button><button data-tab="motion">Motion</button></div><div id="looks" hidden></div><div id="motionEdit" hidden><div class="bar"><strong>场景脚本</strong><span class="grow"></span><button id="insert">＋ 示例</button><button id="runCode" class="blue">运行 ▶</button></div><textarea id="codeBox" spellcheck="false" placeholder="JavaScript · Ctrl + Enter 运行"></textarea><div id="result"></div><div class="hint">1920 × 1080　·　秒　·　中心锚点<br>text / rect / line / circle / card<br>cue(1).start　wait(1)　parallel(…)　to(…) </div><div class="bar"><button id="jumpFx">定位动效</button><button id="clearFx">清空场景</button><button id="saveFx">导出 JS</button></div></div>')
+ el('saved').before(Object.assign(document.createElement('button'),{id:'hub',textContent:'API  '+location.port}))
+ mount(one('main'),' <div id="rail"><button data-tab="properties" class="picked">属性</button><button data-tab="looks">字幕样式</button><button data-tab="motion">Motion</button></div><div id="looks" hidden></div><div id="motionEdit" hidden><div class="bar"><strong>场景脚本</strong><span class="grow"></span><button id="insert">示例</button><button id="runCode" class="blue">运行</button></div><textarea id="codeBox" spellcheck="false" placeholder="JavaScript · Ctrl + Enter 运行"></textarea><div id="result"></div><div class="hint">1920 × 1080　·　秒　·　中心锚点<br>text / rect / line / circle / card<br>cue(1).start　wait(1)　parallel(…)　to(…) </div><div class="bar"><button id="jumpFx">定位动效</button><button id="clearFx">清空场景</button><button id="saveFx">导出 JS</button></div></div>')
  for(const c of [...document.querySelectorAll('main>section>.fx')])el('looks').append(c)
- const aside=one('main>aside')
- for(let btn of document.querySelectorAll('#rail button'))btn.onclick=()=>{
-  for(let b of document.querySelectorAll('#rail button'))b.classList.toggle('picked',b===btn)
-  aside.hidden=btn.dataset.tab!=='subs';el('looks').hidden=btn.dataset.tab!=='looks';el('motionEdit').hidden=btn.dataset.tab!=='motion'
- }
+ let studio, mediaPending=false, resumeMedia=null, originalDuration
  const prepare=async()=>{
-  if(renderBusy||drag||box.dataset.modified==='1')throw Error('请先完成导出、拖动或保存 Motion 草稿')
+  if(renderBusy||drag||studio?.dragging()||box.dataset.modified==='1')throw Error('请先完成导出、拖动或保存 Motion 草稿')
   v.pause()
   await flush()
   while(writing||polling)await new Promise(r=>setTimeout(r,30))
@@ -69,12 +69,14 @@ export function startStudio(ui){
  }
  el('library').onchange=e=>leave('/edit/'+e.target.value)
  brand.onclick=()=>leave('/')
- const arrangeMedia=arrange({req,video:v,getLayers:()=>layers,change:list=>{layers=list;window.studioSave();lastPaint=-1;dirty=true;tick()},prepare,seek:t=>seekTo(t)})
+ const arrangeMedia=arrange({req,video:v,getLayers:()=>layers,change:list=>{layers=list;window.studioSave();lastPaint=-1;dirty=true;tick();studio?.refresh()},prepare,seek:t=>seekTo(t)})
  const subtitlesVisible=()=>data.showSubtitleLane ?? (tl.tracks.some(t=>t.type==='subtitle'&&t.clips.length>0)||rows.some((r,i)=>!!(zh(i)||txt(i))))
  const openMixer=mixer({req,video:v,prepare,seek:t=>seekTo(t),notify:toast,subtitlesVisible,
   setSubtitles:async value=>{data.showSubtitleLane=value;window.studioSave();tick();return prepare()}})
  const tl=YF.timeline,cfg=tl.settings
- el('loopPt').insertAdjacentHTML('afterend','<button id="mixOpen">＋ 对象</button><button id="mixMarks">章节 M</button><button id="mixCfg">规格</button>')
+ el('loopPt').insertAdjacentHTML('afterend','<button id="mixOpen">对象</button><button id="mixMarks">章节 M</button><button id="mixCfg">规格</button>')
+ for(const [id,name] of Object.entries({addCard:'plus',insert:'plus',runCode:'play',mixOpen:'plus',mixMarks:'flag',hub:'status'}))el(id).prepend(icon(name))
+ for(const [id,name,label] of [['zoomout','zoomout','缩小'],['zoomin','zoomin','放大']])if(el(id))iconButton(el(id),name,label)
  el('mixOpen').onclick=()=>openMixer()
  el('mixMarks').onclick=()=>openMixer('chapters')
  el('mixCfg').onclick=()=>openMixer('settings')
@@ -84,13 +86,17 @@ export function startStudio(ui){
  const jump=()=>seekTo(+resume)
  if(v.readyState)queueMicrotask(jump);else v.addEventListener('loadedmetadata',jump,{once:true})
  }
+ const ruler=chapterRuler(el('lanes'),tl.chapters,t=>X(t))
+ const rulerHeight=27+ruler.height
  const layout=trackGroups(el('lanes'),{
+  rulerHeight,
   x:t=>X(t),length:()=>length(),pause:()=>v.pause(),error:toast,
   wheel:(e,x)=>timelineWheel(e,x),seek:x=>{v.pause();seekTo(at(x))},
+  pick:item=>studio?.pick(item),
   add:type=>openMixer('tracks',0,false,{type}),
   edit:item=>{
    if(item.clip)return openMixer('tracks',item.index,false,{position:item.position})
-   if(item.layer?.manual)return arrangeMedia('card',item.index)
+   if(item.layer?.manual)return studio.pick(item)
    if(item.layer)return one('[data-tab=motion]').click()
    seekTo(item.start)
   },
@@ -99,24 +105,20 @@ export function startStudio(ui){
    if(item.layer){
     if(layers[item.index]!==item.layer)throw Error('对象已更新，请重试')
     Object.assign(item.layer,next)
-    window.studioSave();tick()
+    if(next.offset!=null){item.layer.style.offset=next.offset;delete item.layer.offset}
+    window.studioSave();tick();studio.refresh()
     return
    }
-   const version=await prepare()
    const tracks=structuredClone(tl.tracks)
    const clip=tracks[item.index].clips[item.position]
    clip.start=next.start;clip.duration=next.end-next.start
    if(next.offset!=null)clip.offset=next.offset
-   const saved=await req('batch',{rev:version,tracks})
-   rev=saved.rev
-   sessionStorage.setItem('cf.mix.'+YF.id,String(v.currentTime))
-   sessionStorage.setItem('cf.bubble.'+YF.id,JSON.stringify({type:tracks[item.index].type==='audio'?'audio':'motion',start,span,zoom:el('zoomTime').value}))
-   location.reload()
+   await saveMedia({tracks})
   }
  })
  const [motionLane,videoLane,subtitleLane,audioLane]=layout.sections
  const isCaption=(y,t)=>layout.hit(y)===subtitleLane&&rows.some((r,i)=>r.a<=t&&t<r.b&&(zh(i)||txt(i)))
-  cv.addEventListener('contextmenu',e=>{if(e.offsetY<26){e.preventDefault();seekTo(at(e.offsetX));openMixer('chapters',0,true)}})
+  cv.addEventListener('contextmenu',e=>{if(e.offsetY<rulerHeight){e.preventDefault();seekTo(at(e.offsetX));openMixer('chapters',0,true)}})
  el('addFilm').onclick=()=>arrangeMedia('main')
  el('addCard').onclick=()=>arrangeMedia('card')
  window.studioSave=()=>{let x=project();if(last===x)return;undo.push(last);if(undo.length>50)undo.shift();redo=[];last=x;schedule()}
@@ -125,9 +127,9 @@ export function startStudio(ui){
   data={id:key,base:defaults(),edits:{},fx:{},...x.edit};sourceTimes.forEach((t,i)=>assign(i,t));restoreTimes(data);render()
   if(typeof loadEnding==='function')loadEnding()
   cut=x.cut||[null,null];code=x.code;layers=x.layers;box.value=code;box.dataset.modified='0';lastPaint=-1;dirty=true;last=project()
-  active=-2;sync(true);drawFx(v.currentTime);el('result').textContent=layers.length+' 个图层'
+  active=-2;sync(true);drawFx(v.currentTime);studio?.refresh();el('result').textContent=layers.length+' 个图层'
  }
- function travel(from,to){if(!from.length||document.querySelector('dialog[open]'))return;to.push(last);apply(JSON.parse(from.pop()));schedule()}
+ function travel(from,to){if(studio?.dragging()||mediaPending||!from.length||document.querySelector('dialog[open]'))return;to.push(last);apply(JSON.parse(from.pop()));schedule()}
  el('undoBtn').onclick=()=>travel(undo,redo);el('redoBtn').onclick=()=>travel(redo,undo)
  window.addEventListener('beforeunload',e=>{if(pending||writing||blocked||renderBusy||box.dataset.modified==="1"){flush();e.preventDefault();e.returnValue=''}})
  let cardVersion=YF.cardVersion, retryCards=0
@@ -181,7 +183,7 @@ export function startStudio(ui){
  },true)
  let polling=false
  setInterval(async()=>{
-  if(polling||writing||blocked||pending||renderBusy||drag||document.querySelector('dialog[open]'))return
+  if(mediaPending||polling||writing||blocked||pending||renderBusy||drag||studio?.dragging()||document.querySelector('dialog[open]'))return
   polling=true
   try{
    const x=await req('poll',{time:v.currentTime,gpu:el('device').textContent,cards:creditSlots.length,cardVersion,draft:box.dataset.modified==='1',playing:!v.paused})
@@ -193,7 +195,7 @@ export function startStudio(ui){
    }
    if(x.rev!==rev&&!pending&&!writing){
     const fresh=await req('state')
-    if(!pending&&!writing&&box.dataset.modified!=='1'){if(['tracks','settings','chapters','background','muteSource','hideSource'].some(key=>JSON.stringify(fresh[key])!==JSON.stringify(YF[key]))){sessionStorage.setItem('cf.mix.'+YF.id,String(v.currentTime));location.reload();return}if(JSON.stringify(fresh.edit?.clips??null)!==JSON.stringify(data.clips??null)){location.reload();return}undo.push(last);redo=[];apply(fresh);rev=fresh.rev;status('已同步')}
+    if(!pending&&!writing&&!studio?.dragging()&&box.dataset.modified!=='1'){if(['tracks','settings','chapters','background','muteSource','hideSource'].some(key=>JSON.stringify(fresh[key])!==JSON.stringify(YF[key]))){sessionStorage.setItem('cf.mix.'+YF.id,String(v.currentTime));location.reload();return}if(JSON.stringify(fresh.edit?.clips??null)!==JSON.stringify(data.clips??null)){location.reload();return}undo.push(last);redo=[];apply(fresh);rev=fresh.rev;status('已同步')}
     else status('有新版本，请备份草稿')
    }
    if(x.event){const e=x.event;if(e.action==='seek')seekTo(e.time);else if(e.action==='play')v.play();else v.pause()}
@@ -207,7 +209,7 @@ export function startStudio(ui){
   lastPaint=t;mc.hidden=true
   paint(visual,t,ctx,mc,YF.id,v,()=>{if(!renderBusy){lastPaint=-1;drawFx(v.currentTime)}})
  }
- function sample(){return '// 从当前帧开始 · 运行后试看\n{\n const start = '+v.currentTime.toFixed(3)+';\n const fx = [parallel(\n   to(.65, {scale:1}, "back"),\n   to(.38, {opacity:1}, "out")\n ), wait(1.7), to(.55, {opacity:0,y:144}, "in")];\n const common = {start, duration:3, x:960, y:212, scale:.6, opacity:0};\n rect({...common,width:680,height:132,radius:22,color:"#102b53"}, ...fx);\n text({...common,text:"z²   ✦   周年纪念",size:62,color:"#a1efff"}, ...fx);\n}'} 
+ function sample(){return '// 从当前帧开始 · 运行后试看\n{\n const start = '+v.currentTime.toFixed(3)+';\n const fx = [parallel(\n   to(.65, {scale:1}, "back"),\n   to(.38, {opacity:1}, "out")\n ), wait(1.7), to(.55, {opacity:0,y:144}, "in")];\n const common = {start, duration:3, x:960, y:212, scale:.6, opacity:0};\n rect({...common,width:680,height:132,radius:22,color:"#102b53"}, ...fx);\n text({...common,text:"z² 周年纪念",size:62,color:"#a1efff"}, ...fx);\n}'}
  box.value=code||sample();box.oninput=()=>{box.dataset.modified='1';el('result').textContent='脚本已修改 · Ctrl + Enter 运行'}
  el('insert').onclick=()=>{box.value=(box.dataset.modified==='1'||code?box.value+'\n':'')+sample();box.oninput()}
  el('clearFx').onclick=()=>{box.value='';compile()}
@@ -223,7 +225,7 @@ export function startStudio(ui){
    clearTimeout(timer);const d=e.data
    if(d.error||!Array.isArray(d.layers)||d.layers.length>300)return end(d.error||'请控制在 300 层内')
    if(d.layers.some(l=>!Number.isFinite(l.end)||l.start>=v.duration))return end('图层超出片长')
-   code=src;layers=[...d.layers,...layers.filter(l=>l.manual)];box.dataset.modified='0';window.studioSave();lastPaint=-1;drawFx(v.currentTime)
+   code=src;layers=[...d.layers,...layers.filter(l=>l.manual)];box.dataset.modified='0';window.studioSave();lastPaint=-1;drawFx(v.currentTime);studio.refresh()
    end(layers.length+' 个图层 · 已编译')
    if(layers.length){seekTo(layers.some(l=>v.currentTime>=l.start&&v.currentTime<l.end)?v.currentTime:layers[0].start);v.play()}
   }
@@ -255,7 +257,9 @@ export function startStudio(ui){
   const w=cv.clientWidth,h=cv.clientHeight,d=devicePixelRatio
   const subs=subtitlesVisible()
   motionLane.items=layers.map((layer,index)=>({layer,index,start:layer.start,end:layer.end,
-   name:layer.style?.title||layer.style?.text||layer.style?.asset?.split('/').pop()||layer.type}))
+   offset:layer.style?.asset?.startsWith('Assets/Videos/')?layer.style.offset??0:undefined,
+   locked:layer.locked,dim:layer.hidden,
+   name:layer.name||layer.style?.title||layer.style?.text||layer.style?.asset?.split('/').pop()||layer.type}))
   for(const [a,b,k] of [...creditSlots,...placements])if(rows[a-1]&&rows[b-1])
    motionLane.items.push({start:rows[a-1].a,end:Math.max(rows[b-1].b,rows[a-1].a+2.6),name:creditInfo[k]?.[1]||'资料卡',locked:true})
   motionLane.items.push(...clipBlocks(tl.tracks,'motion'))
@@ -266,21 +270,21 @@ export function startStudio(ui){
   function label(v,x,y,c='#b7c6da',max=20000){gc.fillStyle=c;gc.fillText(v,x,y,max)}
   gc.font='12px "Microsoft YaHei UI"'
   rect(0,0,w,h,'#12161e')
-  for(let i=0;i<layout.rows.length;i++)rect(0,27+34*i,w,32,'#1b222d')
+  for(let i=0;i<layout.rows.length;i++)rect(0,rulerHeight+34*i,w,32,'#1b222d')
   gc.save();gc.beginPath();gc.rect(88,0,w-88,h);gc.clip()
   let gap=[.2,.5,1,2,5,10,15,30,60,120,300,600,1200].find(s=>s*(w-88)/span>80)||1800
   for(let t=Math.ceil(start/gap)*gap;t<start+span;t+=gap){
-   let x=X(t);rect(x,21,1,h,'#303948');label(fmt(ms(t)).slice(0,gap<1?11:8),x+4,16,'#97a6bc')
+   let x=X(t);rect(x,ruler.height+21,1,h,'#303948');label(fmt(ms(t)).slice(0,gap<1?11:8),x+4,ruler.height+16,'#97a6bc')
   }
   function block(a,b,y,c,name){
    if(b<start||a>start+span)return
    let x=X(a),width=Math.max(1,X(b)-x-1);rect(x,y,width,28,c);rect(x,y,2,28,'#adceff')
    if(width>28){gc.save();gc.beginPath();gc.rect(x,y,width,28);gc.clip();label(name,Math.max(x+6,93),y+19,'#edfbff');gc.restore()}
   }
+  ruler.draw(w)
   for(const mark of tl.chapters){
-    const x=X(mark.time);if(x<88||x>w)continue
-    const color=/^#[a-f0-9]{6}$/i.test(mark.color)?mark.color:'#f0bd66'
-    rect(x,19,2,h-19,color);rect(x,1,Math.min(160,18+mark.title.length*13),19,'#172133');label('◆ '+mark.title,x+3,15,color,155)
+   const x=X(mark.time)
+   if(x>=88&&x<w)rect(x,rulerHeight,1,h-rulerHeight,/^#[a-f0-9]{6}$/i.test(mark.color)?mark.color:'#eeb968')
   }
   let cursor=0
   for(const c of data.clips??[{asset:'@source',start:0,end:length()}]){
@@ -314,12 +318,12 @@ export function startStudio(ui){
   }
   summary(motionLane,['#48396b','#674e9a','#8560bd','#a078d9'],28)
   if(subs){
-   for(const c of clipBlocks(tl.tracks,'subtitle'))block(c.start,c.end,subtitleLane.y,'#34517a',c.name)
+   for(const c of clipBlocks(tl.tracks,'subtitle'))if(!tl.tracks[c.index].hidden)block(c.start,c.end,subtitleLane.y,'#34517a',c.name)
    for(let i=0;i<rows.length;i++){const r=rows[i];if(r.a>start+span)break;if(r.b<start)continue;if(zh(i)||txt(i))block(r.a,r.b,subtitleLane.y,'#244f8b',zh(i)||txt(i))}
   }
   summary(audioLane,['#17403f','#1c5755','#276e63'],28)
   for(let x=88;x<w;x++){let a=Math.floor(at(x)*100),b=Math.ceil(at(x+1)*100),amp=0;for(let i=a;i<b;i+=Math.max(1,Math.floor((b-a)/30)))amp=Math.max(amp,peaks[i]||0);let y=1+amp/19;rect(x,audioLane.y+14-y,1,y*2,'#4cc7b6')}
-  if(cut[0]!=null||cut[1]!=null){let l=X(cut[0]??0),r=X(cut[1]??length());rect(l,22,r-l,3,'#f1c375');rect(l,25,r-l,h-25,'#ffc76012')}
+  if(cut[0]!=null||cut[1]!=null){let l=X(cut[0]??0),r=X(cut[1]??length());rect(l,rulerHeight-5,r-l,3,'#f1c375');rect(l,rulerHeight-2,r-l,h-rulerHeight+2,'#ffc76012')}
   gc.restore();rect(0,0,88,h,'#191e29')
   el('selection').textContent=cut.some(x=>x!==null)?fmt(ms(cut[0]||0))+' – '+fmt(ms(cut[1]??length())):''
   ui.submit();dirty=false
@@ -332,7 +336,7 @@ export function startStudio(ui){
   if(dirty)drawTracks()
   head=X(t);el('headLine').hidden=head<88||head>cv.clientWidth;el('headLine').style.transform='translateX('+head+'px)'
   layout.playhead(head)
-  el('tc').textContent=fmt(ms(t));drawFx(t)
+  el('tc').textContent=fmt(ms(t));drawFx(t);studio?.update()
  }
  function timelineWheel(e,x){
   if(e.ctrlKey){el('zoomTime').value=+el('zoomTime').value+Math.sign(e.deltaY)*4;zoomAt((x-88)/(cv.clientWidth-88))}
@@ -342,21 +346,38 @@ export function startStudio(ui){
  cv.onpointerdown=e=>{if(e.button!==0)return;
   if(e.offsetX<88)return
   v.pause();cv.setPointerCapture(e.pointerId);let t=at(e.offsetX);drag={seek:true}
-  if(e.offsetY<23){
-   const mark=tl.chapters.find(m=>Math.abs(X(m.time)-e.offsetX)<10)
-   if(mark){drag={mark,time:mark.time,x:e.offsetX};seekTo(mark.time);return}
+  if(e.offsetY<rulerHeight){
+   const hit=ruler.hit(e.offsetX,e.offsetY)
+   if(hit){
+    const mark=hit.mark
+    drag={mark,time:mark.time,x:e.offsetX}
+    seekTo(mark.time);return
+   }
+  }
+  studio.closeMedia()
+  const lane=layout.hit(e.offsetY)
+  if(lane===videoLane)studio.primary(t)
+  if(lane===motionLane||lane===audioLane){
+   const hit=lane.items.findLast(item=>item.start<=t&&item.end>t)
+   if(hit)studio.pick(hit)
   }
   if(isCaption(e.offsetY,t)){
    const i=rows.findIndex(r=>r.a<=t&&t<=r.b)
+   if(i>=0)studio.subtitle(i)
    if(i>=0&&span<160){const r=rows[i],edge=e.offsetX-X(r.a)<7?'a':X(r.b)-e.offsetX<7?'b':'move';drag={i,a:r.a,b:r.b,t,edge}}
   }
   seekTo(t)
  }
  cv.onpointermove=e=>{
-  if(!drag)return
+  if(!drag){
+   const hit=ruler.hit(e.offsetX,e.offsetY)
+   cv.style.cursor=hit?'grab':'crosshair'
+   cv.title=hit?hit.group.map(m=>fmt(ms(m.time))+'  '+m.title).join('\n'):'右键字幕片段打开菜单 · 双击对轴 · Ctrl + 滚轮缩放'
+   return
+  }
   let t=at(e.offsetX)
   if(drag.mark){
-   if(Math.abs(e.offsetX-drag.x)>3){drag.mark.time=+limit(t,0,length()-.001).toFixed(3);dirty=true;seekTo(drag.mark.time)}
+   if(Math.abs(e.offsetX-drag.x)>3){drag.mark.time=+limit(drag.time+(e.offsetX-drag.x)*span/(cv.clientWidth-88),0,length()-.001).toFixed(3);dirty=true;seekTo(drag.mark.time)}
    return
   }
   if(drag.seek){
@@ -379,37 +400,97 @@ export function startStudio(ui){
    return
   }
   if(drag?.seek&&drag.dest!=null)seekTo(drag.dest);if(drag&&!drag.seek){const i=drag.i;data.times??={};data.times[i]=[ms(rows[i].a),ms(rows[i].b)];window.studioSave();render();sync(true)}drag=null}
- cv.ondblclick=e=>{let t=at(e.offsetX);if(e.offsetY<23)return openMixer('chapters');const lane=layout.hit(e.offsetY)
+ cv.ondblclick=e=>{let t=at(e.offsetX);if(e.offsetY<rulerHeight)return openMixer('chapters');const lane=layout.hit(e.offsetY)
  if(!lane)return
  if(lane===videoLane)return arrangeMedia('main')
  if(lane===motionLane||lane===audioLane)return layout.show(lane)
  if(!isCaption(e.offsetY,t)){
-  const match=clipBlocks(tl.tracks,'subtitle').findLast(c=>c.start<=t&&t<c.end)
+  const match=clipBlocks(tl.tracks,'subtitle').findLast(c=>!tl.tracks[c.index].hidden&&c.start<=t&&t<c.end)
   if(match)return openMixer('tracks',match.index,false,{position:match.position})
  }
  if(isCaption(e.offsetY,t)){let i=rows.findIndex(r=>r.a<=t&&t<=r.b);if(i>=0)edit(i)}}
  el('bottom').parentElement.insertAdjacentHTML('afterend','<label>水平<input id="posX" type="range" min="0" max="100"><output id="posOut"></output></label>')
- window.syncStyleControls=()=>{const x=(local()?fx(idx):data.base).x??50;el('posX').value=x;el('posOut').textContent=x+'%';el('scope').options[1].textContent='仅第 '+(idx+1)+' 句'}
+ const refreshCaptions=captionInspector()
+ window.syncStyleControls=()=>{queueMicrotask(refreshCaptions);const x=(local()?fx(idx):data.base).x??50;el('posX').value=x;el('posOut').textContent=x+'%';el('scope').options[1].textContent='仅第 '+(idx+1)+' 句'}
  el('posX').oninput=()=>update({x:+el('posX').value})
- window.syncStyleControls()
+ panel()
  v.addEventListener('pause',()=>{if(!renderBusy){lastPaint=-1;drawFx(v.currentTime)}})
  ui.connect({at,rows,edit,isCaption,style:i=>{v.pause();go(i);el('scope').selectedIndex=1;one('[data-tab=looks]').click();panel()},seek:seekTo,stop:()=>v.pause(),copy:i=>zh(i)+'\n'+txt(i),refresh:()=>{dirty=true;tick()},select:i=>{cut=[rows[i].a,rows[i].b];window.studioSave();dirty=true;seekTo(cut[0])},jump:i=>{scrollFollow(true);seekTo(rows[i].a)}})
  new ResizeObserver(()=>{dirty=true;tick()}).observe(cv)
- new ResizeObserver(([{contentRect:r}])=>{
-  if(!document.fullscreenElement){
-   const w=Math.min(r.width,(r.height-53)*cfg.width/cfg.height)
-   base.style.width=w+'px';base.style.height=(w*cfg.height/cfg.width)+'px'
+ async function saveMedia(payload){
+  if(mediaPending)throw Error('正在准备上一项修改')
+  const version=await prepare()
+  mediaPending=true
+  document.body.inert=true
+  status('正在准备预览…')
+  try{
+   const saved=await req(payload.tracks?'batch':'sequence',{rev:version,...payload})
+   rev=saved.rev
+   // The media proxy can change after an AV edit. Rebind the player, not the editor.
+   const currentTime=v.currentTime
+   try{
+    const preview=await req('preview-data')
+    if(preview.rev!==rev)throw Error('工程已更新')
+    peaks=Uint8Array.from(atob(preview.wave),c=>c.charCodeAt(0))
+    YF.extraLayers=preview.layers
+    if(payload.tracks){
+     YF.tracks=tl.tracks=saved.tracks
+     tl.duration=saved.duration
+    }else{
+     const state=await req('state')
+     if(state.rev!==rev)throw Error('工程已更新')
+     apply(state);undo=[];redo=[]
+    }
+    lastPaint=-1;dirty=true
+    resumeMedia={currentTime,volume:v.volume,rate:v.playbackRate,whole:span>=length()-.01}
+    studio.project();studio.assets()
+    v.src='/media/'+encodeURIComponent(YF.id)+'/video?rev='+rev
+    await new Promise((resolve,reject)=>{
+     const done=e=>{
+      clearTimeout(timer)
+      v.removeEventListener('loadedmetadata',done);v.removeEventListener('error',done)
+      if(e?.type==='loadedmetadata')resolve();else reject(Error('预览加载失败'))
+     }
+     const timer=setTimeout(done,15000)
+     v.addEventListener('loadedmetadata',done);v.addEventListener('error',done)
+    })
+    status('已保存')
+   }catch{
+    sessionStorage.setItem('cf.mix.'+YF.id,String(currentTime))
+    location.reload()
+   }
+  }catch(e){status('未应用修改');throw e}
+  finally{mediaPending=false;document.body.inert=false}
+ }
+ studio=workspace({
+  screen:base,video:v,req,notify:toast,seek:seekTo,at,length,tl,layers:()=>layers,
+  main:()=>arrangeMedia('main'),openMixer,lane:y=>layout.hit(y)?.type,
+  repaint:()=>{lastPaint=-1;drawFx(v.currentTime)},
+  save:()=>{window.studioSave();tick()},
+  batch:tracks=>saveMedia({tracks}).catch(e=>toast(e.message)),
+  source:value=>{originalDuration=value},sourceLength:()=>originalDuration||tl.duration||length(),
+  sequence:clips=>saveMedia({clips}).catch(e=>toast(e.message)),
+  async append(item,offset){
+   const catalog=await req('sequence')
+   const clips=catalog.clips??[{asset:'@source',start:0,end:catalog.assets[0].duration}]
+   clips.push({asset:item.asset,start:offset,end:offset+item.duration})
+   await saveMedia({clips})
   }
- }).observe(base.parentElement)
+ })
  v.addEventListener('seeked',tick);v.addEventListener('pause',tick)
- v.addEventListener('loadedmetadata',()=>{const t=Number(localStorage.getItem(key+'.pos')??localStorage.getItem('yunframe.'+YF.id+'.1.pos'));if(!location.hash&&t>0&&t<length()-.2)seekTo(t);if(!code&&!box.dataset.modified)box.value=sample();zoomAt(0);tick()
-  const keyBubble='cf.bubble.'+YF.id, saved=sessionStorage.getItem(keyBubble)
-  if(saved){
-   sessionStorage.removeItem(keyBubble)
-   const view=JSON.parse(saved)
-   el('zoomTime').value=view.zoom;span=Math.min(length(),view.span);start=limit(view.start,0,length()-span)
-   dirty=true;tick();layout.show(view.type==='audio'?audioLane:motionLane)
+ v.addEventListener('loadedmetadata',()=>{
+  if(resumeMedia){
+   const {currentTime,volume,rate,whole}=resumeMedia;resumeMedia=null
+   tl.duration=length()
+   v.volume=volume;v.playbackRate=rate
+   span=whole?length():Math.min(span,length());start=limit(start,0,length()-span)
+   const total=one('.controls .sub.time');if(total)total.textContent='/ '+fmt(ms(length())).slice(0,8)
+   dirty=true;seekTo(currentTime);return
   }
+  const t=Number(localStorage.getItem(key+'.pos')??localStorage.getItem('yunframe.'+YF.id+'.1.pos'))
+  if(!location.hash&&t>0&&t<length()-.2)seekTo(t)
+  if(!code&&!box.dataset.modified)box.value=sample()
+  zoomAt(0);tick()
  })
  setInterval(()=>{if(v.currentTime)localStorage.setItem(key+'.pos',v.currentTime)},2000)
  function animate(){if(!v.paused)tick();requestAnimationFrame(animate)}animate()
@@ -417,7 +498,7 @@ export function startStudio(ui){
  const outputButton=document.createElement('button');outputButton.className='blue';outputButton.id='videoOut';outputButton.textContent='导出 MP4';el('export').after(outputButton)
  mount(document.body,'<dialog id="renderDialog"><h3>视频导出</h3><p id="exportSpan"></p><p><select id="outputPreset"><option value="">跟随工程</option><option value="1920">1080p30</option><option value="3840">4K60</option></select> · H.264 · AAC · 内嵌章节</p><p>包含主轨、Motion 图层和新资料卡。字幕动效为近似效果。</p><p>暂不合成旧版资料卡、翻译弹幕和片尾特效。</p><label><input id="withSubs" type="checkbox" checked> 烧录双语字幕</label><p id="exportStat"></p><progress id="exportProgress" max="100" value="0"></progress><div class="bar"><button id="renderRun">开始导出</button><button id="renderStop" hidden>取消任务</button><button id="dest">打开输出目录</button><button id="doneBtn">关闭</button></div></dialog>')
  let job='',renderBusy=false,stopping=false
- listen(()=>!drag&&!renderBusy&&!blocked&&!pending&&!writing&&box.dataset.modified!=='1'&&!document.querySelector('dialog[open]'),id=>{if(id!==YF.id)leave('/edit/'+id)})
+ listen(()=>!drag&&!mediaPending&&!studio?.dragging()&&!renderBusy&&!blocked&&!pending&&!writing&&box.dataset.modified!=='1'&&!document.querySelector('dialog[open]'),id=>{if(id!==YF.id)leave('/edit/'+id)})
  const rd=el('renderDialog')
  outputButton.onclick=()=>{v.pause();el('outputPreset').options[0].textContent='跟随工程 '+cfg.width+' × '+cfg.height+' · '+YF.fps.toFixed(2)+' fps';el('exportSpan').textContent='范围　'+fmt(ms(cut[0]??0))+' – '+fmt(ms(cut[1]??length()));rd.showModal()}
  el('doneBtn').onclick=()=>rd.close()
@@ -437,8 +518,8 @@ export function startStudio(ui){
    const canvas=document.createElement('canvas');canvas.width=settings.width;canvas.height=settings.height
    const context=canvas.getContext('2d');context.scale(canvas.width/1920,canvas.height/1080)
    job=(await req('render',{op:'create',a,b,settings,subs:el('withSubs').checked})).id
-   const items=layers.concat(YF.extraLayers.filter(l=>!l.subtitle||el('withSubs').checked)).filter(l=>l.end>a&&l.start<b)
-   if(items.length){
+   const items=layers.concat(YF.extraLayers.filter(l=>!l.subtitle||el('withSubs').checked))
+   if(items.some(l=>l.end>a&&l.start<b&&!l.hidden)){
     const ordered=frameTimes(items,a,b);let i=0
     for(let frame of ordered){
      if(stopping)break

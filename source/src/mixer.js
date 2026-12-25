@@ -1,3 +1,4 @@
+import {icon} from './icons'
 export function mixer({ req, video, prepare, seek, notify, subtitlesVisible, setSubtitles }) {
   const el = (id) => document.getElementById(id)
   const dialog = document.createElement('dialog')
@@ -24,6 +25,11 @@ export function mixer({ req, video, prepare, seek, notify, subtitlesVisible, set
     return e
   }
   const row = (parent) => node('div', parent, '', 'mixRow')
+  function addButton(parent,title,action){
+    const b=btn(parent,title,action)
+    b.prepend(icon('plus'))
+    return b
+  }
   function btn(parent, title, action, active = false) {
     const b = node('button', parent, title, active ? 'picked' : '')
     b.onclick = action
@@ -103,7 +109,7 @@ export function mixer({ req, video, prepare, seek, notify, subtitlesVisible, set
     }
     if (page === 'chapters') {
       const top = row(body)
-      btn(top, '＋ 在播放头添加 · M', addMarker)
+      addButton(top, '在播放头添加 · M', addMarker)
       btn(top, '复制章节目录', async () => {
         try {
           await navigator.clipboard.writeText(
@@ -133,7 +139,7 @@ export function mixer({ req, video, prepare, seek, notify, subtitlesVisible, set
     }
     const top = row(body)
     for (const [type, name] of Object.entries(types))
-      btn(top, '＋ ' + name, () => {
+      addButton(top, name, () => {
         selected = doc.tracks.length
         doc.tracks.push({ type, name: name + ' ' + (selected + 1), id: uid(), clips: [] })
         draw(page)
@@ -200,7 +206,7 @@ export function mixer({ req, video, prepare, seek, notify, subtitlesVisible, set
     )
     const picker = av ? node('select', insert) : null
     if (av) for (const a of options) picker.add(new Option(a.name, a.asset))
-    btn(insert, av ? '＋ 插入片段' : '＋ 插入文字', () => {
+    addButton(insert, av ? '插入片段' : '插入文字', () => {
       const c = { id: uid(), start: +video.currentTime.toFixed(3), duration: 3 }
       if (av) {
         const asset = options[picker.selectedIndex]

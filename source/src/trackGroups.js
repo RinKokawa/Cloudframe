@@ -1,3 +1,4 @@
+import {icon,iconButton} from './icons'
 import {packBlocks, retime} from './timeBlocks.js'
 
 const groups = [
@@ -13,11 +14,19 @@ export function trackGroups(container, api) {
   const bubble = document.createElement('section')
   bubble.id = 'compositionBubble'
   bubble.hidden = true
-  bubble.innerHTML = `<div class="compositionTitle"><strong></strong><small></small><span class="grow"></span><button title="添加对象">＋ 添加</button><button aria-label="收起合成面板">×</button></div>
+  bubble.innerHTML = `<div class="compositionTitle"><strong></strong><small></small><span class="grow"></span><button title="添加对象">添加</button><button aria-label="收起合成面板"></button></div>
     <div class="blockScroll"><div class="blockSpace"></div></div><i class="bubbleHead"></i>`
   dock.append(bubble)
   const space = bubble.querySelector('.blockSpace'), head = bubble.querySelector('i')
   const [add,close] = bubble.querySelectorAll('button')
+  add.prepend(icon('plus'))
+  iconButton(close,'close','收起合成面板')
+  if(api.rulerHeight>27){
+    const label=document.createElement('span')
+    label.className='chapterHeading'
+    label.append(icon('flag',13),'章节')
+    labels.append(label)
+  }
   let active, gesture, saving = false, showSubs, lastHead = -1
   const sections = groups.map(([type,title,color]) => {
     const button = document.createElement('button')
@@ -26,6 +35,7 @@ export function trackGroups(container, api) {
     button.textContent = title
     const section = {type,title,button,items:[]}
     if (type === 'motion' || type === 'audio') {
+      button.append(icon('up',13))
       button.setAttribute('aria-controls',bubble.id)
       button.setAttribute('aria-expanded','false')
       button.onclick = () => show(active === section ? null : section)
@@ -33,7 +43,7 @@ export function trackGroups(container, api) {
     labels.append(button)
     return section
   })
-  const layout = {sections,rows:[],show,update,playhead,hit:y=>layout.rows[Math.floor((y-27)/34)]}
+  const layout = {sections,rows:[],show,update,playhead,hit:y=>layout.rows[Math.floor((y-api.rulerHeight)/34)]}
   function update(subs) {
     if (subs !== showSubs) {
       showSubs = subs
@@ -41,10 +51,10 @@ export function trackGroups(container, api) {
       for (const s of sections) {
         const i = layout.rows.indexOf(s)
         s.button.hidden = i < 0
-        s.y = 29 + 34*i
+        s.y = api.rulerHeight + 2 + 34*i
         s.button.style.top = s.y-2+'px'
       }
-      document.body.style.setProperty('--timeline-height',75+34*layout.rows.length+'px')
+      document.body.style.setProperty('--timeline-height',48+api.rulerHeight+34*layout.rows.length+'px')
     }
     if (active && !gesture) render()
   }
@@ -85,12 +95,13 @@ export function trackGroups(container, api) {
     space.style.height = Math.max(1,depth)*33+8+'px'
     bubble.querySelector('small').textContent = `${active.items.length} 个对象  ·  拖动调整时间，双击编辑`
     playhead(lastHead)
-    if (!blocks.length) space.textContent = active.items.length ? '当前时间范围内没有对象' : '暂无对象，点击「＋ 添加」开始编排'
+    if (!blocks.length) space.textContent = active.items.length ? '当前时间范围内没有对象' : '暂无对象，点击「添加」开始编排'
     for (const {item,level} of blocks) {
       const node = document.createElement('button')
       node.className = 'timeBlock'
       node.setAttribute('aria-readonly',String(!!item.locked))
-      node.textContent = (item.locked?'▧ ':'')+item.name
+      node.textContent = item.name
+      if(item.locked)node.prepend(icon('lock',12))
       node.classList.toggle('dim',!!item.dim)
       node.style.top = 4+level*33+'px'
       position(node,item)
@@ -122,7 +133,7 @@ export function trackGroups(container, api) {
         if (gesture?.node !== node || gesture.id !== e.pointerId) return
         const {next} = gesture
         gesture = null
-        if (!next) return
+        if (!next) {api.pick(item);return}
         saving = true
         bubble.inert = true
         try {await api.commit(item,next)}

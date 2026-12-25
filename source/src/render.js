@@ -34,9 +34,10 @@ function videoTime(layer, t, node) {
   return Math.max(0, Math.min(node.duration - 0.001, t - layer.start + (layer.style.offset || 0)))
 }
 export async function paintExport(layers, t, ctx, canvas, project) {
+  const world = poses(layers, t)
   await Promise.all(
     layers
-      .filter((l) => l.type === 'card' && t >= l.start && t < l.end)
+      .filter((l) => l.type === 'card' && !world.get(l).hidden && t >= l.start && t < l.end)
       .map(async (layer) => {
         const { node, ready, video } = resource(layer, project)
         if (!(await ready)) throw Error('无法读取资料卡素材 ' + layer.style.asset)
@@ -59,34 +60,95 @@ export async function paintExport(layers, t, ctx, canvas, project) {
       }),
   )
   ctx.clearRect(0, 0, 1920, 1080)
-  paint(layers, t, ctx, canvas, project)
+  paint(layers, t, ctx, canvas, project, null, null, world)
 }
-export function paint(layers, t, ctx, mc, project, player, repaint) {
+export function localPose(l,t) {
+  const p = {
+    x: 960,
+    y: 540,
+    scale: 1,
+    rotate: 0,
+    opacity: 1,
+    width: 400,
+    height: 100,
+    size: 68,
+    color: '#fff',
+    ...l.style,
+  }
+  for (const f of l.frames || []) {
+    const a = t - l.start - f.at
+    if (a < 0) continue
+    const k = f.sec === 0 ? 1 : ease(limit(a / (f.sec || 0.00001), 0, 1), f.ease)
+    for (const [name, to] of Object.entries(f.to))
+      if (typeof to === 'number') p[name] = (p[name] ?? 0) * (1 - k) + to * k
+  }
+  return p
+}
+
+// Inspector keyframes use the same relative timing as the script renderer.
+// Rebuild only editable transform segments, leaving script and fade frames intact.
+export function recordPose(layer, time, changes = {}) {
+  const at = Math.max(0,time-layer.start)
+  const pose = localPose(layer,time)
+  const to = Object.fromEntries(['x','y','rotate','scale','opacity'].map(k=>[k,pose[k]]))
+  Object.assign(to,changes)
+  const frames = layer.frames || []
+  const keys = frames.filter(f=>f.pose).map(f=>({time:f.at+f.sec,to:f.to}))
+  const found = keys.find(k=>Math.abs(k.time-at)<.001)
+  if (found) Object.assign(found,{time:at,to})
+  else keys.push({time:at,to})
+  keys.sort((a,b)=>a.time-b.time)
+  layer.frames = frames.filter(f=>!f.pose)
+  let from = 0
+  for (const key of keys) {
+    layer.frames.push({pose:true,at:from,sec:key.time-from,to:key.to,ease:'linear'})
+    from = key.time
+  }
+}
+
+export function toLocal(point,parent) {
+  if (!parent) return point
+  const rad = -parent.rotate*Math.PI/180
+  const x = point.x-parent.x, y = point.y-parent.y
+  const scale = parent.scale || 1
+  return {x:(x*Math.cos(rad)-y*Math.sin(rad))/scale, y:(x*Math.sin(rad)+y*Math.cos(rad))/scale}
+}
+
+// Parents affect transforms, never the stack order or the child's lifetime.
+export function poses(layers,t) {
+  const byId = new Map(layers.filter(l=>l.uid).map(l=>[l.uid,l]))
+  const result = new Map()
+  function resolve(l) {
+    if (result.has(l)) return result.get(l)
+    const p = localPose(l,t)
+    result.set(l,p)
+    p.hidden = !!l.hidden
+    const parent = byId.get(l.parent)
+    if (parent && parent !== l) {
+      const base = resolve(parent)
+      const rad = base.rotate*Math.PI/180
+      const x = p.x*base.scale, y = p.y*base.scale
+      p.x = base.x+x*Math.cos(rad)-y*Math.sin(rad)
+      p.y = base.y+x*Math.sin(rad)+y*Math.cos(rad)
+      p.rotate += base.rotate
+      p.scale *= base.scale
+      p.opacity *= base.opacity
+      p.hidden ||= base.hidden
+    }
+    return p
+  }
+  layers.forEach(resolve)
+  return result
+}
+
+export function paint(layers, t, ctx, mc, project, player, repaint, world = poses(layers,t)) {
   for (const l of layers) {
-    if (!(t >= l.start && t < l.end)) {
+    if (world.get(l).hidden || !(t >= l.start && t < l.end)) {
       if (l.type === 'card' && resources.get(l)?.video) resources.get(l).node.pause()
       continue
     }
     mc.hidden = false
-    const p = {
-      x: 960,
-      y: 540,
-      scale: 1,
-      rotate: 0,
-      opacity: 1,
-      width: 400,
-      height: 100,
-      size: 68,
-      color: '#fff',
-      ...l.style,
-    }
-    for (const f of l.frames || []) {
-      const a = t - l.start - f.at
-      if (a < 0) continue
-      const k = ease(limit(a / (f.sec || 0.00001), 0, 1), f.ease)
-      for (const [name, to] of Object.entries(f.to))
-        if (typeof to === 'number') p[name] = (p[name] ?? 0) * (1 - k) + to * k
-    }
+    const p = world.get(l)
     ctx.save()
     ctx.translate(p.x, p.y)
     ctx.rotate((p.rotate * Math.PI) / 180)
@@ -160,7 +222,9 @@ export function paint(layers, t, ctx, mc, project, player, repaint) {
 
 export function frameTimes(items, a, b) {
   const frames = new Set([0])
+  const world = poses(items,a)
   for (const l of items) {
+    if (world.get(l).hidden) continue
     const add = (x) => {
       if (x >= a && x < b) frames.add(Math.round((x - a) * 60))
     }

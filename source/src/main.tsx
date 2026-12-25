@@ -6,6 +6,7 @@ import {useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
 import {Dock} from './Dock'
+import {icon} from './icons'
 import {startStudio} from './engine'
 import {gpu} from './timeline'
 type Editor={isCaption:(y:number,t:number)=>boolean,rows:{a:number,b:number}[],at:(x:number)=>number,style:(i:number)=>void,edit:(i:number)=>void,select:(i:number)=>void,jump:(i:number)=>void,stop:()=>void,refresh:()=>void,copy:(i:number)=>string}
@@ -45,7 +46,7 @@ if(dashboard){
  createRoot(dashboard).render(<Dashboard/>)
  listen(()=>!document.querySelector('dialog[open], input:focus, textarea:focus, #import:disabled'),(id:string)=>location.assign('/edit/'+id))
 }
-else Object.assign(window,{startStudio:()=>startStudio({...gpu,mount(project:string,name:string,prepare:()=>Promise<number>){const link=document.createElement("span");link.style.display="contents";document.getElementById("hub")!.before(link);createRoot(link).render(<><History project={project} prepare={prepare}/><Publication project={project} name={name}/></>);flushSync(()=>root().render(<Dock/>))},connect(e:Editor){
+else Object.assign(window,{studioIcon:icon,startStudio:()=>startStudio({...gpu,mount(project:string,name:string,prepare:()=>Promise<number>){const link=document.createElement("span");link.style.display="contents";document.getElementById("hub")!.before(link);createRoot(link).render(<><History project={project} prepare={prepare}/><Publication project={project} name={name}/></>);flushSync(()=>root().render(<Dock/>))},connect(e:Editor){
  root().render(<Menu editor={e}/>);gpu.init(e.refresh).catch(()=>{})
  document.getElementById('tracks')!.title='右键字幕片段打开菜单 · 双击对轴 · Ctrl + 滚轮缩放'
 }})})

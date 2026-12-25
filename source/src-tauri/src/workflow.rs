@@ -129,7 +129,38 @@ pub fn asset(s: &App, k: &str, b: &V) -> R<Response> {
         }
         p.root(&s.home).to_owned()
     };
-    let name = Path::new(path).file_name().ok_or("文件名")?;
+    copy_asset(&root, Path::new(path), category, false)
+}
+
+pub fn user_import(home: &Path, path: &str) -> R<Response> {
+    let category = source(path, "mp4 mov m4v wav mp3 m4a flac aac jpg jpeg png webp gif")?;
+    copy_asset(&home.join("Library"), Path::new(path), category, true)
+}
+
+// Both ends are managed roots. Never accept an arbitrary file path from the UI.
+pub fn transfer(s: &App, k: &str, body: &V) -> R<Response> {
+    let project = {
+        let db = s.db.lock().unwrap();
+        let p = db.get(k).ok_or("工程不存在")?;
+        if p.manifest.is_none() {
+            return Err("需要 .cloudframe 工程".into());
+        }
+        p.root(&s.home).to_owned()
+    };
+    let user = s.home.join("Library");
+    let (from, to) = match body["to"].as_str() {
+        Some("user") => (project, user),
+        Some("project") => (user, project),
+        _ => return Err("素材库目标无效".into()),
+    };
+    let key = body["asset"].as_str().ok_or("缺少素材")?;
+    let file = sequence::asset(&from, key)?;
+    let category = key.split('/').nth(1).ok_or("缺少素材类别")?;
+    copy_asset(&to, &file, category, true)
+}
+
+fn copy_asset(root: &Path, path: &Path, category: &str, reuse: bool) -> R<Response> {
+    let name = path.file_name().ok_or("文件名")?;
     let folder = root.join("Assets").join(category);
     fs::create_dir_all(&folder)?;
     if !folder.canonicalize()?.starts_with(root.canonicalize()?) {
@@ -140,6 +171,28 @@ pub fn asset(s: &App, k: &str, b: &V) -> R<Response> {
     let mut output = match fs::File::create_new(&file) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            if reuse {
+                use sha2::{Digest, Sha256};
+                let hash = |path: &Path| -> R<_> {
+                    let mut h = Sha256::new();
+                    let mut file = fs::File::open(path)?;
+                    let mut block = [0; 64 * 1024];
+                    loop {
+                        let size = std::io::Read::read(&mut file, &mut block)?;
+                        if size == 0 {
+                            break;
+                        }
+                        h.update(&block[..size]);
+                    }
+                    Ok(h.finalize())
+                };
+                let key = format!("Assets/{category}/{}", name.to_string_lossy());
+                let existing = sequence::asset(root, &key)?;
+                if hash(&existing)? == hash(path)? {
+                    return Ok(ok(json!({"relative":key})));
+                }
+                return Ok(err(409, "目标库已有同名但内容不同的文件，请改名后再导入"));
+            }
             return Ok(err(409, "素材已存在"))
         }
         Err(e) => return Err(e.into()),

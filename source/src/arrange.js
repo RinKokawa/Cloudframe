@@ -1,3 +1,4 @@
+import {icon,iconButton} from './icons'
 // UI for the source sequence and reusable Motion cards.
 export function arrange({ req, video, getLayers, change, prepare, seek, notify, openMotion }) {
   const el = (id) => document.getElementById(id)
@@ -17,6 +18,8 @@ export function arrange({ req, video, getLayers, change, prepare, seek, notify, 
   }
   const button = (parent, text, action) => {
     const b = make('button', text, parent)
+    if(text==='上移'||text==='下移')iconButton(b,text==='上移'?'arrowUp':'arrowDown',text)
+    if(text==='导入素材'||text==='新卡')b.prepend(icon('plus'))
     b.onclick = action
     return b
   }
@@ -88,12 +91,12 @@ export function arrange({ req, video, getLayers, change, prepare, seek, notify, 
         ),
       )
     if (items.some((it) => it.asset === src)) picker.value = src
-    button(bar, '＋ 导入素材', async () => {
+    button(bar, '导入素材', async () => {
       state(true, '选择本地视频或图片…')
       try {
         const out = await req('pick-media', {})
         if (out.relative) {
-          if(out.relative.startsWith('Assets/Audio/')){state(false,'音频已导入，请从「＋ 对象」添加音频。');return}
+          if(out.relative.startsWith('Assets/Audio/')){state(false,'音频已导入，请从「对象」添加音频。');return}
           src = out.relative
           catalog = await req('sequence')
           if (!src.startsWith('Assets/Videos/') && main) {
@@ -136,8 +139,8 @@ export function arrange({ req, video, getLayers, change, prepare, seek, notify, 
           }
         }
         for (const [label, d] of [
-          ['↑', -1],
-          ['↓', 1],
+          ['上移', -1],
+          ['下移', 1],
         ])
           button(row, label, () => {
             if (clips[i + d]) {
@@ -170,7 +173,7 @@ export function arrange({ req, video, getLayers, change, prepare, seek, notify, 
     make('p', '视频资料卡静音播放，保留主轨原声。坐标以 1920 × 1080 画布中心点定位。')
     const cards = make('div')
     cards.className = 'arrRow cardList'
-    button(cards, '＋ 新卡', () => {
+    button(cards, '新卡', () => {
       selected = -1
       draw()
     })
@@ -312,11 +315,13 @@ export function arrange({ req, video, getLayers, change, prepare, seek, notify, 
           ]
         : []
       const list = [...getLayers()]
+      const previous = list[selected]
       list[selected < 0 ? list.length : selected] = {
+        ...previous,
         type: 'card',
         start,
         end: start + d,
-        style,
+        style: {...previous?.style, ...style},
         frames,
         manual: true,
       }

@@ -249,7 +249,20 @@ pub fn page(s: &App, k: &str, p: &Project, list: V) -> R<String> {
         let j = i + html[i..].find('\n').ok_or("模板错误")?;
         html.replace_range(i..j, "function persist(){window.studioSave?.()}")
     }
+    // Older portable layouts embed their own icon renderer. Upgrade the view only.
+    if let Some(i) = html.find("const icon=n=>'<svg") {
+        if let Some(end) = html[i..].find('\n') {
+            html.replace_range(i..i+end, "const icon=n=>window.studioIcon(n,18).outerHTML");
+        }
+    }
     Ok(html
+        .replace("data.fx[i]?'✦':''", "data.fx[i]?icon('sparkles'):''")
+        .replace("replaceChildren('✦')", "replaceChildren(window.studioIcon('sparkles'))")
+        .replace("textContent='▶ 试听'", "replaceChildren(window.studioIcon('play'),'试听')")
+        .replace("textContent='Ⅱ 暂停'", "replaceChildren(window.studioIcon('pause'),'暂停')")
+        .replace(">▶ 试听</button>", " data-i=\"play\">试听</button>")
+        .replace(">‹ 上句</button>", " data-i=\"left\">上句</button>")
+        .replace(">下句 ›</button>", " data-i=\"right\">下句</button>")
         .replace("'/jp'", &format!("'/media/{k}/jp'"))
         .replace("'/video'", &format!("'/media/{k}/video'"))
         .replace(
@@ -260,6 +273,7 @@ pub fn page(s: &App, k: &str, p: &Project, list: V) -> R<String> {
             "els[i]=el;",
             "el.dataset.index=i;el.title='右键菜单 · 双击对轴';els[i]=el;",
         )
+        .replace("const peaks=Uint8Array.from(", "let peaks=Uint8Array.from(")
         .replace("init().catch(", "init().then(window.startStudio).catch(")
         .replacen(
             "</style>",

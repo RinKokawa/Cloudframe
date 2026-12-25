@@ -264,6 +264,12 @@ pub fn catalog(s: &App, k: &str) -> R<Response> {
     let mut items = vec![
         json!({"asset":"@source","name":source.file_name().unwrap_or_default().to_string_lossy(),"duration":duration}),
     ];
+    items.extend(media_items(&root));
+    Ok(ok(json!({"rev":rev,"clips":clips,"assets":items})))
+}
+
+pub fn media_items(root: &Path) -> Vec<V> {
+    let mut items = Vec::new();
     for folder in ["Videos", "Images", "Audio"] {
         for f in fs::read_dir(root.join("Assets").join(folder))
             .into_iter()
@@ -288,5 +294,5 @@ pub fn catalog(s: &App, k: &str) -> R<Response> {
             items.push(json!({"asset":key,"name":name,"duration":d}));
         }
     }
-    Ok(ok(json!({"rev":rev,"clips":clips,"assets":items})))
+    items
 }

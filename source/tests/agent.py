@@ -276,9 +276,13 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             p.click("#addFilm",timeout=6000)
             p.wait_for_selector("#arr-end1",timeout=4000)
             p.click("#arrClose")
+            p.click('[data-tab="subs"]')
             p.locator(".cue").first.click(button="right",timeout=3000)
             p.get_by_text("单句样式",exact=True).click(timeout=3000)
+            assert p.locator('#looks .captionScope [aria-pressed=true]').inner_text() == '第 1 句'
+            assert p.locator('#looks .captionSection[open]').count() == 3
             p.locator("#posX").press("ArrowRight",timeout=3000)
+            assert p.locator('#looks [aria-label="水平位置数值"]').input_value() == "51"
             p.wait_for_timeout(850)
             assert call("getState")["edit"]["fx"]["0"]["x"]==51
             p.click("#addCard")
@@ -321,6 +325,13 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             assert max(samples[:400])<100 and max(samples[1600:3600])>1200
             p.goto(url+"/edit/"+k)
             p.wait_for_selector("#trackLabels [data-group]")
+            p.wait_for_selector(".chapterStrip svg.cfIcon")
+            assert p.locator(".chapterStrip svg.cfIcon").count()==len(saved["chapters"])
+            assert p.locator("#undoBtn svg.cfIcon").count()==1
+            assert p.locator(".chapterStrip").evaluate("""el => {
+                const badges = [...el.children].sort((a,b)=>a.offsetLeft-b.offsetLeft)
+                return badges.every((n,i)=>!i || n.offsetLeft >= badges[i-1].offsetLeft+badges[i-1].offsetWidth)
+            }""")
             groups=p.locator("#trackLabels [data-group]")
             assert groups.count()==4 and p.locator("#trackLabels [data-track]").count()==0
             dock=p.locator('#dock').bounding_box()
@@ -340,7 +351,7 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             p.click("#mixClose")
             p.keyboard.press('Escape')
             assert not bubble.is_visible()
-            p.locator("#tracks").click(position={"x":120,"y":110},button="right")
+            p.locator("#tracks").click(position={"x":120,"y":int(p.locator('[data-group="subtitle"]').evaluate("n=>n.offsetTop+14"))},button="right")
             p.wait_for_selector("#commands")
             p.keyboard.press("Escape")
             assert p.locator('#dock').bounding_box()==dock
@@ -367,6 +378,34 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             assert call("getSettings")["settings"]["width"]==320
             assert json.loads(Path(created["manifest"]).read_text("utf8"))["settings"]["width"]==320
             print("4K60, sound, tracks, chapters, manifest, UI, undo OK")
+            p.goto(url + "/edit/" + k)
+            p.locator('.binItem:has-text("cover.jpg")').first.click()
+            with p.expect_response("**/transfer-media") as transfer:
+                p.click('#inspector button:text-is("存入用户库")')
+            assert transfer.value.ok
+            p.click('[data-scope="user"]')
+            p.locator('.binItem:has-text("cover.jpg")').first.click()
+            p.click('#inspector button:text-is("插入 Motion")')
+            p.wait_for_selector('.selectionBox')
+            p.click('#hierarchy button:text-is("文字")')
+            box = p.locator('.selectionBox').bounding_box()
+            x, y = box['x'] + box['width']/2, box['y'] + box['height']/2
+            p.mouse.move(x, y)
+            p.mouse.down()
+            p.mouse.move(x + 80, y - 30, steps=6)
+            p.mouse.up()
+            p.wait_for_function("document.querySelector('#saved').textContent.includes('已保存')")
+            assert call("getState")["layers"][-1]["style"]["x"] > 1000
+            p.click('.sceneTools button:text-is("成片")')
+            assert not p.locator('.selectionBox').is_visible()
+            p.click('.sceneTools button:text-is("场景")')
+            p.wait_for_selector('.selectionBox')
+            p.reload()
+            p.click('[data-tab="hierarchy"]')
+            p.wait_for_selector('.objectRow:has-text("新文字")')
+            assert not errors, errors
+            print("Library transfer, scene editing, preview and persistence OK")
+            p.goto(url + "/#bot")
             for mode in ["blank", "motion"]:
                 k = call(
                     "createProject",
