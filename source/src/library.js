@@ -4,16 +4,38 @@ const clock = n => `${Math.floor(n/60)}:${String(Math.floor(n%60)).padStart(2,'0
 const dragType = 'application/x-cloudframe-asset'
 
 export function library(root, api) {
-  root.innerHTML = `<div class="binScopes"><button data-scope="project" class="picked">项目素材</button><button data-scope="user">用户素材</button></div>
-    <div class="wsRow"><button class="blue importMedia">导入</button><select aria-label="素材类型"><option>全部</option><option>视频</option><option>图片</option><option>音频</option></select><button class="refreshMedia" title="刷新素材库"></button></div>
-    <div class="wsRow"><input type="search" placeholder="搜索素材…" aria-label="搜索素材"><select class="folder" aria-label="素材文件夹"><option>全部目录</option></select></div><div class="binGrid"></div><footer></footer>`
+  root.innerHTML = `<div class="wsRow binHead"><div class="binScopes"><button data-scope="project" class="picked">项目素材</button><button data-scope="user">用户素材</button></div><button class="importMedia" title="导入素材  Ctrl+I">导入</button></div>
+    <div class="wsRow binSearch"><input type="search" placeholder="搜索素材" aria-label="搜索素材"><select aria-label="素材类型"><option>全部</option><option>视频</option><option>图片</option><option>音频</option></select></div>
+    <div class="wsRow binFilters"><select class="folder" aria-label="素材文件夹"><option>全部目录</option></select><button class="refreshMedia" title="刷新素材库"></button></div>
+    <div class="binGrid"></div>
+    <footer><button class="gridView"></button><button class="listView"></button>
+      <input type="range" min="76" max="190" value="98" aria-label="素材缩略图大小" title="素材缩略图大小"><span></span>
+    </footer>`
   const find = s => root.querySelector(s)
   find('.importMedia').prepend(icon('plus'))
   iconButton(find('.refreshMedia'),'refresh','刷新素材库')
-  const grid = find('.binGrid'), query = find('input'), filter = find('select'), note = find('footer')
+  const grid = find('.binGrid'), query = find('input'), filter = find('select'), note = find('footer span')
   let scope = 'project', items = [], selected, version = 0, dragging, busy = false
   const url = item => `/media/${encodeURIComponent(YF.id)}/asset?scope=${item.scope}&file=${encodeURIComponent(item.asset)}`
   const used = item => item.scope === 'project' && api.count(item.asset)
+  find('.binSearch').prepend(icon('search',14))
+  find('.binFilters').prepend(icon('folder',14))
+  const scale=find('footer input')
+  scale.value=localStorage.getItem('cf.binScale')||scale.defaultValue
+  scale.oninput=()=>grid.style.setProperty('--tile',scale.value+'px')
+  scale.onchange=()=>localStorage.setItem('cf.binScale',scale.value)
+  scale.oninput()
+  const views=[iconButton(find('.gridView'),'home','缩略图视图'),iconButton(find('.listView'),'listView','列表视图')]
+  function view(list){
+    grid.classList.toggle('asList',list)
+    scale.hidden=list
+    views.forEach((button,i)=>button.setAttribute('aria-pressed',String(list===!!i)))
+  }
+  views.forEach((button,i)=>button.onclick=()=>{
+    view(!!i)
+    localStorage.setItem('cf.binView',i?'list':'grid')
+  })
+  view(localStorage.getItem('cf.binView')==='list')
   const folder=find('.folder')
   const folderKey=scope=>'cf.folders.'+(scope==='user'?'user':'project.'+YF.id)
   function folders(scope){
@@ -36,7 +58,7 @@ export function library(root, api) {
       const thumb = document.createElement('span')
       thumb.className='binThumb'
       const type = mediaType(item)
-      if (type === '音频') thumb.append(icon('music',22))
+      if (type === '音频') {thumb.classList.add('audioThumb');thumb.append(icon('wave',25))}
       else {
         const node = document.createElement(type==='图片'?'img':'video')
         node.draggable = false
@@ -52,12 +74,18 @@ export function library(root, api) {
         thumb.append(node)
       }
       const badge = document.createElement('small')
-      badge.textContent = item.asset==='@source'?'原片':item.duration?clock(item.duration):type
+      badge.textContent = item.duration?clock(item.duration):type
+      if(item.asset==='@source'){
+        const source=document.createElement('small')
+        source.className='sourceBadge';source.textContent='原片';thumb.append(source)
+      }
       const check=icon('check',16)
       check.classList.add('usageCheck')
-      thumb.append(badge,check)
+      if(item.duration)thumb.append(badge)
+      thumb.append(check)
       const name = document.createElement('span')
-      name.textContent = item.name
+      name.className='binName'
+      name.append(icon(({视频:'film',音频:'music',图片:'image'})[type],12),item.name)
       card.append(thumb,name)
       card.classList.toggle('used',!!used(item))
       card.onclick = () => {
@@ -90,7 +118,8 @@ export function library(root, api) {
       empty.textContent = items.length?'未找到匹配素材':scope==='user'?'导入常用素材，在不同项目间复用':'导入视频、图片或音频'
       grid.append(empty)
     }
-    note.textContent = `${visible.length} 项 · ${scope==='user'?'插入时复制到项目':'拖到画布或时间轴使用'}`
+    note.textContent = visible.length+' 项'
+    note.title = scope==='user'?'插入时复制到项目':'拖到画布或时间轴使用'
   }
   async function refresh() {
     const id=++version

@@ -273,6 +273,33 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             assert call("getSequence")["clips"]==clips
             call("setSequence",dict(rev=0,clips=None),409)
             p.goto(url+"/edit/"+k)
+            # Menu, palette, and workspace changes should not edit the project.
+            p.wait_for_selector("#canvasTools [data-tool=pointer]")
+            p.wait_for_selector("#filmFrames",state="attached")
+            p.click('.menuBar button:text-is("视图")')
+            p.keyboard.press("ArrowDown")
+            assert p.locator(".desktopMenu button:focus").inner_text()=="场景编辑"
+            p.keyboard.press("Escape")
+            p.keyboard.press("Control+Shift+P")
+            p.fill("#palette input","切换右侧面板")
+            p.keyboard.press("Enter")
+            assert not p.locator("#rail").is_visible()
+            p.click("#rightPanel")
+            p.click('.workspaceModes button:text-is("字幕")')
+            assert p.locator("#looks").is_visible() and p.locator("#list").is_visible()
+            p.click('.workspaceModes button:text-is("剪辑")')
+            p.click(".listView")
+            assert p.locator(".binGrid.asList").is_visible()
+            p.click(".gridView")
+            p.click("#filmstrip")
+            assert not p.locator("#filmFrames").is_visible()
+            p.click("#filmstrip")
+            p.wait_for_selector("#filmFrames")
+            p.keyboard.press("h")
+            assert p.locator('#viewport').get_attribute("data-tool")=="hand"
+            p.keyboard.press("Escape")
+            assert p.locator('#viewport').get_attribute("data-tool")=="pointer"
+            assert call("getSequence")["clips"]==clips
             p.click("#addFilm",timeout=6000)
             p.wait_for_selector("#arr-end1",timeout=4000)
             p.click("#arrClose")

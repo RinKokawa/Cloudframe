@@ -5,8 +5,10 @@ export function scene(api) {
   const {screen,video} = api
   const toolbar=document.createElement('div')
   toolbar.className='sceneTools wsRow'
-  toolbar.innerHTML=`<button class="picked">场景</button><button>成片</button><span class="grow"></span><button title="安全框和参考线"></button><button title="缩小"></button><button title="适应画布">适应</button><button title="放大"></button>`
+  toolbar.innerHTML=`<button class="sceneTab picked" aria-pressed="true">场景</button><button class="sceneTab" aria-pressed="false">成片</button><span class="grow"></span><span class="monitorFormat"></span><button title="安全框和参考线"></button><button title="缩小"></button><button title="适应画布">适应</button><button title="放大"></button>`
   const [edit,preview,guide,minus,fit,plus]=toolbar.querySelectorAll('button')
+  fit.id='fitCanvas'
+  toolbar.querySelector('.monitorFormat').textContent=YF.timeline.settings.width+' × '+YF.timeline.settings.height
   iconButton(guide,'grid','安全框和参考线')
   iconButton(minus,'minus','缩小')
   iconButton(plus,'plus','放大')
@@ -21,6 +23,36 @@ export function scene(api) {
   const box=plane.querySelector('.selectionBox')
   let editing=true, zoom=1, dx=0, dy=0, drag=null, player=null
   const ctx=document.createElement('canvas').getContext('2d')
+  const rack=document.getElementById('canvasTools'), status=document.getElementById('toolStatus'), tip=document.getElementById('toolTip')
+  const draft=document.createElement('div')
+  draft.className='shapeDraft';draft.hidden=true;plane.append(draft)
+  let tool='pointer'
+  const tools=[
+    ['pointer','选择','V','拖动对象移动，拖动控制点缩放或旋转'],
+    ['hand','抓手','H','拖动画布平移，滚轮缩放'],
+    ['zoomin','缩放','Z','单击放大，按住 Alt 单击缩小'],
+    ['type','文字','T','在画布中单击以添加文字'],
+    ['rect','矩形','R','单击添加或拖动绘制矩形'],
+    ['circle','圆形','U','单击添加或拖动绘制圆形'],
+    ['line','线条','L','单击添加或拖动绘制线条']
+  ]
+  function chooseTool(name){
+    if(drag)return
+    tool=name;viewport.dataset.tool=name
+    for(const b of rack.children)b.setAttribute('aria-pressed',String(editing&&b.dataset.tool===name))
+    const [,label,,hint]=tools.find(t=>t[0]===name)
+    status.replaceChildren(icon(editing?name:'monitor',14),editing?label:'成片')
+    tip.textContent=editing?hint:'空格 播放 / 暂停　　F 全屏'
+    update()
+  }
+  for(const [name,label,key] of tools){
+    const b=iconButton(document.createElement('button'),name,label)
+    b.title=label+'工具  ('+key+')'
+    Object.assign(b.dataset,{tool:name,icon:name,key})
+    b.onclick=()=>setMode(true,name)
+    rack.append(b)
+  }
+  chooseTool('pointer')
   function size(l,p){
     if(l.type==='text'){
       ctx.font=`${p.weight||700} ${p.size}px "Microsoft YaHei UI",sans-serif`
@@ -47,7 +79,7 @@ export function scene(api) {
   function update(){
     const layer=api.current()
     box.hidden=true
-    if(!editing||!layer||player)return
+    if(!editing||tool!=='pointer'||!layer||player)return
     const p=poses(api.layers(),video.currentTime).get(layer)
     if(!p||!visible(layer,p))return
     const [w,h]=size(layer,p)
@@ -64,11 +96,14 @@ export function scene(api) {
     player.querySelector('video,audio')?.pause()
     player.remove();player=null;update()
   }
-  function setMode(on){
+  function setMode(on,name='pointer'){
     closeMedia();editing=on;plane.hidden=!on
     edit.classList.toggle('picked',on);preview.classList.toggle('picked',!on)
+    edit.setAttribute('aria-pressed',String(on));preview.setAttribute('aria-pressed',String(!on))
+    viewport.classList.toggle('cleanPreview',!on)
     guide.hidden=minus.hidden=fit.hidden=plus.hidden=!on
-    if(!on)reset();else update()
+    if(!on)reset()
+    chooseTool(name)
   }
   edit.onclick=()=>setMode(true);preview.onclick=()=>setMode(false)
   video.addEventListener('play',closeMedia)
@@ -80,8 +115,12 @@ export function scene(api) {
     if(player||!editing||document.fullscreenElement||e.button>1||drag)return
     e.preventDefault();video.pause()
     const start=point(e), layers=api.layers(), world=poses(layers,video.currentTime)
-    if(e.button===1||e.altKey)drag={pan:true,x:e.clientX-dx,y:e.clientY-dy}
-    else {
+    if(tool==='zoomin'&&e.button===0){changeZoom(e.altKey?.8:1.25);return}
+    if(e.button===1||e.altKey||tool==='hand')drag={pan:true,x:e.clientX-dx,y:e.clientY-dy}
+    else if(tool!=='pointer'){
+      if(start.x<0||start.y<0||start.x>1920||start.y>1080)return
+      drag={shape:tool==='type'?'text':tool,start,style:{x:Math.round(start.x),y:Math.round(start.y)}}
+    }else {
       const handle=box.contains(e.target)
       const layer=handle?api.current():layers.findLast(l=>{
         const p=world.get(l)
@@ -100,6 +139,22 @@ export function scene(api) {
   viewport.onpointermove=e=>{
     if(!drag)return
     if(drag.pan){dx=e.clientX-drag.x;dy=e.clientY-drag.y;locate();return}
+    if(drag.shape){
+      const {shape,start}=drag
+      if(shape==='text')return
+      const cur=point(e), dx=cur.x-start.x,dy=cur.y-start.y
+      if(Math.hypot(dx,dy)<4&&draft.hidden)return
+      const width=Math.max(1,Math.abs(dx)), height=Math.max(1,Math.abs(dy)), radius=Math.max(width,height)/2
+      const style=drag.style={x:(cur.x+start.x)/2,y:(cur.y+start.y)/2}
+      if(shape==='circle')style.radius=Math.max(1,radius)
+      else if(shape==='line')Object.assign(style,{width:Math.max(1,Math.hypot(dx,dy)),rotate:Math.atan2(dy,dx)*180/Math.PI,thickness:4})
+      else Object.assign(style,{width,height})
+      draft.hidden=false
+      Object.assign(draft.style,{left:style.x/19.2+'%',top:style.y/10.8+'%',
+        width:(style.width??radius*2)/19.2+'%',height:(style.thickness??style.height??radius*2)/10.8+'%',
+        transform:'translate(-50%,-50%) rotate('+(style.rotate||0)+'deg)',borderRadius:shape==='circle'?'50%':'0'})
+      return
+    }
     const {layer,start,pose,parent,style,mode}=drag
     const cur=point(e), out={}
     const distance=q=>Math.hypot(q.x-pose.x,q.y-pose.y)
@@ -124,6 +179,16 @@ export function scene(api) {
     if(!drag)return
     const d=drag;drag=null
     plane.classList.remove('snap-x','snap-y')
+    if(d.shape){
+      draft.hidden=true
+      if(!cancel){
+        chooseTool('pointer')
+        for(const key in d.style)d.style[key]=Math.round(d.style[key])
+        api.addShape(d.shape,d.style)
+        if(d.shape==='text')api.editText()
+      }
+      return
+    }
     if(!d.changed)return
     if(cancel){d.layer.style=d.original;d.layer.frames=d.frames;api.repaint();api.syncFields();update()}
     else api.save()
@@ -133,7 +198,7 @@ export function scene(api) {
   viewport.addEventListener('click',e=>{if(editing&&!document.fullscreenElement&&!player)e.stopPropagation()},true)
   viewport.ondblclick=()=>{if(editing&&!player&&api.current()?.type==='text')api.editText()}
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&!document.querySelector('dialog[open]')){end(true);closeMedia()}
+    if(e.key==='Escape'&&!document.querySelector('dialog[open]')){end(true);closeMedia();chooseTool('pointer')}
   })
   function media(item,url,type){
     closeMedia();video.pause()

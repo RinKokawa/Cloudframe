@@ -2,7 +2,7 @@ import {icon,iconButton} from './icons'
 import {packBlocks, retime} from './timeBlocks.js'
 
 const groups = [
-  ['motion','Motion','#b995ff'], ['video','视频','#64d4bf'],
+  ['motion','Motion','#b995ff'], ['video','视频','#64b7ff'],
   ['subtitle','字幕','#80baff'], ['audio','音频','#53d6bf']
 ]
 
@@ -32,8 +32,8 @@ export function trackGroups(container, api) {
     const button = document.createElement('button')
     button.dataset.group = type
     button.style.setProperty('--accent',color)
-    button.textContent = title
-    const section = {type,title,button,items:[]}
+    button.append(icon(({motion:'layers',video:'film',audio:'wave',subtitle:'cc'})[type],14),title)
+    const section = {type,title,color,button,items:[]}
     if (type === 'motion' || type === 'audio') {
       button.append(icon('up',13))
       button.setAttribute('aria-controls',bubble.id)
@@ -43,18 +43,48 @@ export function trackGroups(container, api) {
     labels.append(button)
     return section
   })
-  const layout = {sections,rows:[],show,update,playhead,hit:y=>layout.rows[Math.floor((y-api.rulerHeight)/34)]}
+  const layout = {sections,rows:[],show,update,playhead,hit:y=>layout.rows.find(s=>y>=s.top && y<s.top+s.pitch)}
+  let preferred=Number(localStorage.getItem('cf.laneHeight'))||0
+  const grip=document.getElementById('dockGrip')
+  function measure(){
+    if(!layout.rows.length)return
+    const count=layout.rows.length
+    const pitch=Math.round(Math.max(31,Math.min(
+      preferred||Math.max(34,Math.min(52,innerHeight*.047)),80,
+      (innerHeight-365-api.rulerHeight)/(count+.6))))
+    let top=api.rulerHeight
+    for(const s of layout.rows){
+      s.pitch=s.type==='video'?Math.round(pitch*1.6):pitch
+      s.top=top
+      s.y=top+3
+      s.height=s.pitch-6
+      s.button.style.top=top+'px'
+      s.button.style.height=(s.pitch-1)+'px'
+      top+=s.pitch
+    }
+    document.body.style.setProperty('--timeline-height',top+39+'px')
+  }
+  grip.onpointerdown=e=>{
+    if(e.button!==0)return
+    const initial=layout.rows[0].pitch
+    grip.setPointerCapture(e.pointerId)
+    grip.onpointermove=ev=>{
+      preferred=Math.max(31,Math.min(80,initial+(e.clientY-ev.clientY)/(layout.rows.length+.6)))
+      measure()
+    }
+    grip.onlostpointercapture=()=>{
+      grip.onpointermove=null
+      localStorage.setItem('cf.laneHeight',String(preferred))
+    }
+  }
+  grip.ondblclick=()=>{preferred=0;localStorage.removeItem('cf.laneHeight');measure()}
+  window.addEventListener('resize',measure)
   function update(subs) {
     if (subs !== showSubs) {
       showSubs = subs
       layout.rows = sections.filter(s => s.type !== 'subtitle' || subs)
-      for (const s of sections) {
-        const i = layout.rows.indexOf(s)
-        s.button.hidden = i < 0
-        s.y = api.rulerHeight + 2 + 34*i
-        s.button.style.top = s.y-2+'px'
-      }
-      document.body.style.setProperty('--timeline-height',48+api.rulerHeight+34*layout.rows.length+'px')
+      for(const s of sections)s.button.hidden=!layout.rows.includes(s)
+      measure()
     }
     if (active && !gesture) render()
   }

@@ -872,6 +872,7 @@ fn run(base: &Path) -> R<()> {
         .setup(move |a| {
             tauri::WebviewWindowBuilder::new(a, "main", tauri::WebviewUrl::External(url.parse()?))
                 .title("Cloudframe 0.8.1")
+                .theme(Some(tauri::Theme::Dark))
                 .inner_size(1440., 910.)
                 .min_inner_size(1024., 720.)
                 .maximized(true)

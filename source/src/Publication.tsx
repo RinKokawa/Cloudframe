@@ -1,5 +1,6 @@
 import {useRef,useState,useEffect} from 'react'
 import {createPortal} from 'react-dom'
+import {Icon} from './icons'
 
 type Draft={rev:number,description:string,pinned:string}
 export function Publication({project,name}:{project:string,name:string}){
@@ -60,7 +61,7 @@ export function Publication({project,name}:{project:string,name:string}){
   catch{(document.getElementById('pub-'+key) as HTMLTextAreaElement).select();setMessage('已选中文本，请按 Ctrl+C')}
  }
  return <>
- <button id="pubOpen" onClick={open}>发布文案</button>
+ <button id="pubOpen" aria-label="发布文案" title="发布文案" onClick={open}><Icon name="notes"/></button>
  {createPortal(<dialog id="publication" ref={dialog} onCancel={e=>{e.preventDefault();void close()}} onKeyDown={e=>{e.stopPropagation();if(e.ctrlKey&&e.key==='s'){e.preventDefault();void save()}}}>
  <div className="pubRow"><strong>发布文案</strong><span>{name}</span></div>
  {(['description','pinned'] as const).map(key=><section key={key}>

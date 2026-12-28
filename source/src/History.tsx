@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react'
 import {createPortal} from 'react-dom'
+import {Icon} from './icons'
 
 type Entry={id:number,time:number,label:string,kind:string,actor:string}
 type Log={head:number,rev:number,entries:Entry[]}
@@ -8,7 +9,6 @@ const actors:Record<string,string>={agent:'Agent',user:'我',external:'外部文
 const when=(v:Entry)=>new Date(v.time).toLocaleString('zh-CN',{hour12:false})
 const print=(v:unknown)=>v==null?'—':typeof v==='string'?v:JSON.stringify(v,null,2)
 
-import {Icon} from './icons'
 export function History({project,prepare}:{project:string,prepare:()=>Promise<number>}){
  const dialog=useRef<HTMLDialogElement>(null)
  const [log,setLog]=useState<Log>()
@@ -61,7 +61,7 @@ export function History({project,prepare}:{project:string,prepare:()=>Promise<nu
   dialog.current!.close()
  }
  return <>
- <button id="openHistory" onClick={()=>{dialog.current!.showModal();void run(load)}}>工程历史</button>
+ <button id="openHistory" aria-label="工程历史" title="工程历史" onClick={()=>{dialog.current!.showModal();void run(load)}}><Icon name="history"/></button>
  {createPortal(<dialog ref={dialog} id="historyPanel" onKeyDown={e=>e.stopPropagation()} onCancel={e=>{if(busy)e.preventDefault()}}>
   <div className="histBar"><strong>工程历史</strong><span role="status">{busy?'正在处理…':message}</span>
    <button disabled={busy} onClick={()=>run(load)}>刷新</button>

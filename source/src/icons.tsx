@@ -6,6 +6,10 @@ import {
   ChevronLeft, ChevronRight, RefreshCw, Music, Check, X, Grid3x3, Eye, EyeOff, LockKeyhole,
   LockKeyholeOpen, Diamond, ArrowUp, ArrowDown, Star, Move, Type, LogOut, CircleDot,
   LayoutGrid, Folder, Clock, Bot, HardDrive, PanelLeft, Film, Ellipsis, AudioLines, ZoomIn, ZoomOut,
+  Layers, Clapperboard, MonitorPlay, MousePointer2, History, NotebookPen, Upload,
+  Scissors, Repeat, ArrowRightFromLine, ArrowLeftToLine, Scan, Images, AudioWaveform,
+  RectangleHorizontal, Circle, Settings2, CodeXml, Image, ImagePlus, Eraser, LayoutList,
+  PanelRight, Hand, Slash, PanelTop,
 } from 'lucide'
 
 const library = {
@@ -19,6 +23,11 @@ const library = {
   exit:LogOut, preview:Play, status:CircleDot, home:LayoutGrid, folder:Folder, clock:Clock,
   bot:Bot, disk:HardDrive, panel:PanelLeft, film:Film, pen:Pencil, update:RefreshCw, more:Ellipsis,
   audio:AudioLines, zoomin:ZoomIn, zoomout:ZoomOut,
+  layers:Layers, slate:Clapperboard, monitor:MonitorPlay, pointer:MousePointer2, history:History,
+  notes:NotebookPen, upload:Upload, cut:Scissors, repeat:Repeat, in:ArrowRightFromLine, out:ArrowLeftToLine,
+  fit:Scan, images:Images, wave:AudioWaveform, rect:RectangleHorizontal, circle:Circle,
+  sliders:Settings2, code:CodeXml, image:Image, addImage:ImagePlus, clear:Eraser, listView:LayoutList,
+  panelRight:PanelRight, hand:Hand, line:Slash, sequence:PanelTop,
 }
 export type IconName = keyof typeof library
 export function icon(name:IconName, size=15) {

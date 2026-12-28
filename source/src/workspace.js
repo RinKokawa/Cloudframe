@@ -6,6 +6,7 @@ import {clipBlocks} from './timeBlocks.js'
 
 const el=id=>document.getElementById(id)
 const names={card:'媒体',text:'文字',rect:'矩形',line:'线条',circle:'圆形'}
+const shapeIcons={card:'image',text:'type',rect:'rect',line:'minus',circle:'circle'}
 const title=l=>l.name||l.style?.title||l.style?.text||l.style?.asset?.split('/').pop()||names[l.type]
 const uid=()=>crypto.randomUUID()
 function node(parent,tag,text='',cls=''){
@@ -17,7 +18,8 @@ function button(parent,text,action,cls=''){
 function row(parent){return node(parent,'div','','wsRow')}
 function heading(parent,text){return node(parent,'h4',text)}
 function field(parent,label,value,change,options={}){
-  const f=node(node(parent,'label',label),'input')
+  const wrap=node(parent,'label',label,'wsField')
+  const f=node(wrap,'input')
   f.type=options.type||'number'
   if(f.type==='number')f.step='any'
   Object.assign(f,options)
@@ -41,8 +43,12 @@ export function workspace(api){
   let selected=null, selectedClip=null, properties={}, mode='project', binView
   const captionList=el('list')
   function tab(bar,panes,name){
+    main.classList.remove(bar===left?'leftClosed':'rightClosed')
     for(const [key,pane] of Object.entries(panes))pane.hidden=key!==name
-    for(const b of bar.querySelectorAll('[data-tab]'))b.classList.toggle('picked',b.dataset.tab===name)
+    for(const b of bar.querySelectorAll('[data-tab]')){
+      const active=b.dataset.tab===name
+      b.classList.toggle('picked',active);b.setAttribute('aria-pressed',String(active))
+    }
   }
   const showRight=name=>tab(el('rail'),rightPanes,name)
   const showLeft=name=>{
@@ -53,9 +59,9 @@ export function workspace(api){
   for(const [key,label] of [['assets','素材库'],['hierarchy','层级'],['subs','字幕']]){
     const b=button(left,label,()=>showLeft(key));b.dataset.tab=key
   }
-  for(const b of el('rail').querySelectorAll('button'))b.onclick=()=>showRight(b.dataset.tab)
+  for(const b of el('rail').querySelectorAll('[data-tab]'))b.onclick=()=>showRight(b.dataset.tab)
   const sceneView=scene({...api,current:()=>selected,select:l=>select(l,false),save:commit,
-    syncFields,editText:()=>{properties.text?.focus();properties.text?.select()}})
+    syncFields,addShape,editText:()=>{properties.text?.focus();properties.text?.select()}})
   function refresh(){
     if(selected&&!layers().includes(selected)){
       selected=selected.uid?layers().find(l=>l.uid===selected.uid):null
@@ -85,8 +91,9 @@ export function workspace(api){
     if(!(l.end>l.start))throw Error('请先等待工程加载完成')
     layers().push(l);api.save();select(l);return l
   }
-  function addShape(type){
-    try{create(type,type==='text'?{text:'新文字',size:78}:{color:'#579ff4',width:420,height:220,radius:type==='circle'?100:8})}
+  function addShape(type,place={}){
+    const defaults=type==='text'?{text:'新文字',size:78}:{color:'#579ff4',width:420,height:220,radius:type==='circle'?100:8}
+    try{create(type,{...defaults,...place})}
     catch(e){notify(e.message)}
   }
   function parentOf(l){return l?.parent?layers().find(p=>p.uid===l.parent):null}
@@ -112,7 +119,7 @@ export function workspace(api){
   function drawTree(){
     tree.replaceChildren()
     const actions=row(tree)
-    for(const type of ['text','rect','circle'])button(actions,names[type],()=>addShape(type)).prepend(icon('plus',13))
+    for(const type of ['text','rect','circle'])button(actions,names[type],()=>addShape(type)).prepend(icon(shapeIcons[type],14))
     heading(tree,`Motion · ${layers().length} 个图层`)
     const seen=new Set(), order=[...layers()].reverse()
     function item(l,depth){
@@ -121,6 +128,7 @@ export function workspace(api){
       const line=row(tree);line.classList.add('objectRow');line.classList.toggle('selected',selected===l)
       line.style.paddingLeft=Math.min(depth*12,60)+'px'
       const b=button(line,title(l),()=>select(l),'objectName');b.title=`${title(l)} · ${l.start.toFixed(2)} – ${l.end.toFixed(2)} s`
+      b.prepend(icon(shapeIcons[l.type]||'layers',14))
       iconButton(button(line,'',()=>{l.hidden=!l.hidden;commit()}),l.hidden?'hidden':'eye',l.hidden?'显示':'隐藏')
       iconButton(button(line,'',()=>{l.locked=!l.locked;commit()}),l.locked?'lock':'unlock',l.locked?'解锁':'锁定')
       if(l.uid)for(const child of order)if(child.parent===l.uid)item(child,depth+1)
@@ -133,27 +141,59 @@ export function workspace(api){
       heading(tree,{motion:'合成片段',audio:'音频',subtitle:'字幕片段'}[type])
       for(const obj of objects){
         const b=button(tree,obj.name,()=>selectClip(obj,true),'objectName')
+        b.prepend(icon(({motion:'layers',audio:'wave',subtitle:'cc'})[type],14))
         b.classList.toggle('picked',obj.clip===selectedClip)
       }
     }
     heading(tree,'主视频')
     button(tree,'主视频编排…',api.main)
   }
+  const folded=new Set()
+  function section(parent,name){
+    const details=node(parent,'details','','propertySection')
+    details.open=!folded.has(name)
+    const title=node(details,'summary',name);title.prepend(icon('arrow',13))
+    details.ontoggle=()=>{if(details.isConnected){if(details.open)folded.delete(name);else folded.add(name)}}
+    return node(details,'div','','propertyBody')
+  }
   function begin(title){
+    if(inspector.firstElementChild?.textContent!==title)inspector.scrollTop=0
     properties={};inspector.replaceChildren();heading(inspector,title)
   }
   function projectInspector(){
-    begin('工程属性')
+    if(!inspector.firstElementChild?.classList.contains('propertySection'))inspector.scrollTop=0
+    properties={};inspector.replaceChildren()
     const cfg=tl.settings
-    node(inspector,'strong',YF.projects.find(p=>p.id===YF.id).name)
-    node(inspector,'p',`${cfg.width} × ${cfg.height}　·　${YF.fps.toFixed(2)} fps`)
-    node(inspector,'p',`${layers().length} 个 Motion 图层　·　${clipBlocks(tl.tracks,'audio').length} 个音频片段`)
-    const r=row(inspector);button(r,'工程设置',()=>el('mixCfg').click());button(r,'主视频编排',api.main)
-    heading(inspector,'添加到画布')
-    const tools=row(inspector)
-    for(const type of Object.keys(names).filter(t=>t!=='card'))button(tools,names[type],()=>addShape(type))
-    node(inspector,'p','拖入素材或选择画面对象来编辑。滚轮缩放，按住 Alt 拖动画布，双击文字编辑内容。','wsHint')
+    const project=section(inspector,'工程')
+    const title=node(project,'div','','projectTitle')
+    title.append(icon('slate',16))
+    node(title,'strong',YF.projects.find(p=>p.id===YF.id).name)
+    function detail(list,label,value){
+      node(list,'dt',label)
+      return node(list,'dd',value)
+    }
+    const info=node(project,'dl','','projectInfo')
+    detail(info,'画面尺寸',cfg.width+' × '+cfg.height)
+    detail(info,'帧率',+YF.fps.toFixed(3)+' fps')
+    detail(info,'时长',fmt(ms(video.duration||tl.duration||api.length()))).className='projectTime'
+    button(project,'工程设置',()=>el('mixCfg').click(),'propertyAction').prepend(icon('settings',14))
+    const sequence=section(inspector,'主序列')
+    const stats=node(sequence,'dl','','projectInfo')
+    detail(stats,'主视频片段',data.clips?.length??1)
+    detail(stats,'Motion 对象',layers().length+clipBlocks(tl.tracks,'motion').length)
+    detail(stats,'音频片段',clipBlocks(tl.tracks,'audio').length)
+    detail(stats,'章节',tl.chapters.length)
+    button(sequence,'主视频编排',api.main,'propertyAction').prepend(icon('film',14))
+    const tools=section(inspector,'添加到画布')
+    tools.classList.add('shapeTools')
+    for(const type of ['text','rect','circle','line']){
+      button(tools,names[type],()=>addShape(type)).prepend(icon(shapeIcons[type],16))
+    }
   }
+  video.addEventListener('loadedmetadata',()=>{
+    const time=inspector.querySelector('.projectTime')
+    if(time)time.textContent=fmt(ms(video.duration))
+  })
   function syncFields(){
     if(!selected)return
     const pose=localPose(selected,video.currentTime)
@@ -178,10 +218,10 @@ export function workspace(api){
     const r=row(group)
     field(r,'开始 / s',l.start,v=>{l.end=Math.min(86400,l.end+v-l.start);l.start=v;commit()},{min:0,max:Math.min(86399.99,api.length()-.01)})
     field(r,'时长 / s',l.end-l.start,v=>{l.end=l.start+v;commit()},{min:.01,max:86400-l.start})
-    heading(group,'变换')
-    const pos=row(group);prop(pos,'X','x');prop(pos,'Y','y')
-    const transform=row(group);prop(transform,'缩放','scale',{min:.01,max:100});prop(transform,'旋转 °','rotate')
-    const extent=row(group)
+    const transform=section(group,'变换')
+    const pos=row(transform);prop(pos,'X','x');prop(pos,'Y','y')
+    const rotate=row(transform);prop(rotate,'缩放','scale',{min:.01,max:100});prop(rotate,'旋转 °','rotate')
+    const extent=row(transform)
     if(l.type==='circle')prop(extent,'半径','radius',{min:1},50)
     else if(l.type==='text')prop(extent,'字号','size',{min:1,max:2000})
     else {
@@ -192,17 +232,17 @@ export function workspace(api){
     prop(extent,'不透明度','opacity',{min:0,max:1})
     if(l.type!=='card'){
       if(/^#[\da-f]{3}$/i.test(p.color))p.color='#'+[...p.color.slice(1)].map(c=>c+c).join('')
-      prop(group,'颜色','color',{type:'color'})
+      prop(transform,'颜色','color',{type:'color'})
     }else{
       prop(group,'标题','title',{type:'text'},'')
       if(p.asset?.startsWith('Assets/Videos/'))prop(group,'素材入点 / s','offset',{min:0})
     }
-    heading(group,'层级与顺序')
-    const parent=node(group,'select');parent.title='父对象'
+    const order=section(group,'层级与顺序')
+    const parent=node(order,'select');parent.title='父对象'
     parent.add(new Option('无父对象',''))
     list.forEach((other,index)=>{if(!ancestor(other,l))parent.add(new Option(title(other),String(index),false,other===parentOf(l)))})
     parent.onchange=()=>{reparent(l,parent.value===''?null:list[+parent.value]);commit()}
-    const z=row(group)
+    const z=row(order)
     for(const [name,step] of [['上移',1],['下移',-1]])button(z,name,()=>{list.splice(i,1);list.splice(i+step,0,l);commit()}).disabled=!list[i+step]
     button(z,'复制',()=>{
       if(list.length>=300)return notify('图层数已达上限')
@@ -215,15 +255,15 @@ export function workspace(api){
       children.forEach(c=>reparent(c,null));list.splice(i,1);api.save();select(null)
     })
     if(!l.manual)node(group,'p','由脚本生成。再次运行脚本将重新生成此对象。','wsHint')
-    heading(group,'动画')
-    button(group,'在播放头记录变换',()=>{
+    const animation=section(group,'动画')
+    button(animation,'在播放头记录变换',()=>{
       const at=video.currentTime-l.start
       if(at<0||video.currentTime>=l.end)return notify('请将播放头移入对象范围')
       recordPose(l,video.currentTime)
       commit()
     }).prepend(icon('animation'))
     for(const [index,f] of (l.frames||[]).entries()){
-      const fr=row(group)
+      const fr=row(animation)
       button(fr,`${(f.at+f.sec).toFixed(2)} s`,()=>seek(l.start+f.at+f.sec)).prepend(icon('animation'))
       button(fr,'移除',()=>{
         const next=l.frames[index+1]
@@ -262,16 +302,22 @@ export function workspace(api){
     button(actions,'应用修改',()=>apply(false),'blue');button(actions,'删除片段',()=>apply(true))
     button(inspector,track.locked?'已锁定 · 管理分组':'更多设置',()=>api.openMixer('tracks',item.index,false,{position:item.position}))
   }
-  function primary(time){
+  function primary(time,splitNow=false){
     const clips=structuredClone(data.clips??[{asset:'@source',start:0,end:api.sourceLength()}])
     let cursor=0
     const index=clips.findIndex(c=>{
       cursor+=c.end-c.start
       return time<cursor
     })
-    if(index<0)return select(null)
+    if(index<0)return splitNow?notify('请将播放头移入主视频片段'):select(null)
     const clip=clips[index]
     const offset=clip.end-(cursor-time)
+    function split(){
+      if(offset-clip.start<.08||clip.end-offset<.08)return notify('分割后每段需至少 0.08 秒')
+      clips.splice(index,1,{...clip,end:offset},{...clip,start:offset})
+      api.sequence(clips)
+    }
+    if(splitNow)return split()
     selected=selectedClip=null;mode='main';sceneView.closeMedia();sceneView.update()
     showRight('properties');begin('主视频　/　片段 '+(index+1))
     node(inspector,'strong',clip.asset==='@source'?'原片':clip.asset.split('/').pop())
@@ -280,11 +326,7 @@ export function workspace(api){
     field(trim,'素材出点 / s',clip.end,v=>clip.end=v,{min:.08})
     const actions=row(inspector)
     button(actions,'应用裁剪',()=>api.sequence(clips),'blue')
-    button(actions,'在此分割',()=>{
-      if(offset-clip.start<.08||clip.end-offset<.08)return notify('分割后每段需至少 0.08 秒')
-      clips.splice(index,1,{...clip,end:offset},{...clip,start:offset})
-      api.sequence(clips)
-    })
+    button(actions,'在此分割',split).prepend(icon('cut',14))
     button(actions,'移除片段',()=>{clips.splice(index,1);api.sequence(clips)}).disabled=clips.length===1
     button(inspector,'完整编排…',api.main)
     node(inspector,'p','调整主视频不会移动 Motion、字幕和声音对象。','wsHint')
