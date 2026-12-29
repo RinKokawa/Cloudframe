@@ -17,7 +17,8 @@ self.onmessage=({data:{code,time,cues}})=>{
   if(!Number.isFinite(start)||start<0||duration<=0||!Number.isFinite(duration))throw Error('图层时间无效')
   layers.push({type,start,end:start+Math.max(cursor,duration),style,frames})
  }
- const api={card:build('card'),text:build('text'),rect:build('rect'),circle:build('circle'),line:build('line'),cue,time,wait:sec=>({sec}),to:(sec,to,ease='smooth')=>({sec,to,ease}),parallel:(...parallel)=>({parallel})}
+ const article=({paragraphs,text,...props},...steps)=>build('text')({width:1440,size:36,color:'#e7e6e3',background:'#000',...props,text:text??paragraphs?.join('\n')??'',article:true},...steps)
+ const api={article,card:build('card'),text:build('text'),rect:build('rect'),circle:build('circle'),line:build('line'),cue,time,wait:sec=>({sec}),to:(sec,to,ease='smooth')=>({sec,to,ease}),parallel:(...parallel)=>({parallel})}
  try{new Function(...Object.keys(api),'"use strict";\n'+code)(...Object.values(api));postMessage({layers})}
  catch(e){postMessage({error:e.message})}
 }

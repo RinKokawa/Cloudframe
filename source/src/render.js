@@ -1,3 +1,6 @@
+import {compositeLens} from './lens.js'
+import {clipForeground, drawWing} from './wings.js'
+import {paintArticle} from './article.js'
 const limit = (x, a, b) => Math.max(a, Math.min(b, x))
 const ease = (x, m) =>
   m === 'linear'
@@ -142,7 +145,29 @@ export function poses(layers,t) {
 }
 
 export function paint(layers, t, ctx, mc, project, player, repaint, world = poses(layers,t)) {
-  for (const l of layers) {
+  // Only adjacent layers share a lens; never reorder unrelated overlays or subtitles.
+  for (let i=0; i<layers.length;) {
+    const name=layers[i].style?.lens
+    let end=i+1
+    if(typeof name==='string' && name){
+      while(end<layers.length && layers[end].style?.lens===name) end++
+      const group=layers.slice(i,end)
+      const active=group.find(l=>!world.get(l).hidden && l.start<=t && t<l.end)
+      if(active) compositeLens(ctx,world.get(active),buffer=>draw(group,buffer))
+      else draw(group,ctx)
+    } else {
+      while(end<layers.length && !layers[end].style?.lens) end++
+      draw(i===0 && end===layers.length?layers:layers.slice(i,end),ctx)
+    }
+    i=end
+  }
+  function draw(items,buffer){
+    paintLayers(items,t,buffer,mc,project,player,repaint,world)
+  }
+}
+
+function paintLayers(items,t,ctx,mc,project,player,repaint,world) {
+  for (const l of items) {
     if (world.get(l).hidden || !(t >= l.start && t < l.end)) {
       if (l.type === 'card' && resources.get(l)?.video) resources.get(l).node.pause()
       continue
@@ -150,6 +175,7 @@ export function paint(layers, t, ctx, mc, project, player, repaint, world = pose
     mc.hidden = false
     const p = world.get(l)
     ctx.save()
+    if (p.holdout) clipForeground(ctx, p)
     ctx.translate(p.x, p.y)
     ctx.rotate((p.rotate * Math.PI) / 180)
     ctx.scale(p.scale, p.scale)
@@ -197,6 +223,10 @@ export function paint(layers, t, ctx, mc, project, player, repaint, world = pose
           ctx.fillText(p.title, 0, p.height / 2 - 20, p.width - 24)
         }
       }
+    } else if (l.type === 'text' && p.article) {
+      paintArticle(ctx,l,p)
+    } else if (l.type === 'text' && (p.wing === 'left' || p.wing === 'right')) {
+      drawWing(ctx, l, p)
     } else if (l.type === 'text') {
       ctx.font = (p.weight || 700) + ' ' + p.size + 'px "Microsoft YaHei UI",sans-serif'
       ctx.textAlign = 'center'
@@ -214,6 +244,14 @@ export function paint(layers, t, ctx, mc, project, player, repaint, world = pose
     } else {
       const h = l.type === 'line' ? p.thickness || 4 : p.height
       ctx.roundRect(-p.width / 2, -h / 2, p.width, h, Math.max(0, p.radius || 0))
+      // Invert the original glyphs in place, then tint the paper. No duplicate text raster.
+      if (l.type === 'rect' && p.highlight === 'invert') {
+        ctx.globalCompositeOperation = 'difference'
+        ctx.fillStyle = '#fff'
+        ctx.fill()
+        ctx.globalCompositeOperation = 'multiply'
+        ctx.fillStyle = p.color
+      }
       ctx.fill()
     }
     ctx.restore()

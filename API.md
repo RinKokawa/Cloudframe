@@ -28,6 +28,48 @@ text({start, duration: 3, text: '晚安', x: 960, y: 200, opacity: 0, scale: .5}
 
 to 仅插值数值，支持 linear、smooth、in、out、back。多个步骤默认依次执行，parallel 让它们同时开始。层时长取 duration 和所有步骤完成时间的较大值。脚本在独立 Worker 中运行，2 秒超时，最多 300 层。请只运行自己信任的代码。不直接运行 React、Remotion 或 Motion Canvas 项目。
 
+### 纯文本文章 article
+
+`article()` 生成一个原生 `text` 图层。标题 `title`、副标题 `subtitle`、作者 `author`、日期 `date`、栏目 `section` 均可选。正文用 `paragraphs` 字符串数组或换行分段的 `text`（优先，最多排版 50000 个 UTF-16 代码单元）。默认 `width:1440`、`size:36`、`leading:1.72`。换行由实际字体测量决定，不需要素材文件。
+
+```js
+const phrase='单次处理延迟从 80 毫秒降至 50 毫秒。'
+article({start:0,duration:3,title:'AX 实验记录',date:'模拟数据',
+  paragraphs:['两次测试使用相同输入。','在并行模式下，'+phrase],
+  highlight:phrase,lens:'reading',travel:0,reveal:0},
+  to(.65,{travel:1.1},'out'),to(.24,{travel:1,reveal:1}),wait(2.11))
+```
+
+`highlight` 按正文第一次字面匹配生成跨行色带，`ink` 和 `inkText` 控制底色与文字颜色。`focus` 可单独指定要居中的正文短语，默认跟随高亮。没有命中时保留页首。`travel` 从 0（首行上沿 `top`）到 1（目标中心 `focusY`），二者相对于图层中心；略大于 1 可做回弹。`reveal` 从 0 到 1 按阅读顺序展开高亮。两项不设置时都为 1；使用动画需显式给出初值。完整示例见 `source/examples/article.mjs`。
+
+### 广角镜头与反色高亮
+
+连续图层在 style 中设置相同的非空字符串 `lens`，即按照原顺序合成为一张透明画面再做镜头处理。普通图层或其他镜头会分隔组。以组内当前可见的第一层为镜头参数来源，支持 `to` 数值动画。关闭镜头时把整组 `lens` 设为 `''`。不影响主轨、外部图层与字幕。
+
+```js
+const shot = {lens:'article', start:0, duration:3}
+card({...shot,asset:'Assets/Images/brief.png',width:1480,height:2400,x:960,y:320,
+  distortion:.14,edgeBlur:1.35,chroma:1.3,vignette:.13,motionY:6},to(.5,{motionY:0}))
+rect({...shot,highlight:'invert',color:'#38ffbb',x:628,y:320,width:.01,height:48},
+  to(.35,{width:896,x:1076}))
+```
+
+`distortion` 默认 .13（−.24～.45），`lensX/Y` 默认 960/540，`edgeBlur`、`chroma` 默认 1.35 和 1.3（0～8 逻辑像素），`vignette` 默认 .13（0～1），`motionY` 默认 0（纵向拖影长度，绝对值不超过 48）。`highlight:'invert'` 用于黑底白字，先反色再正片叠底着色；底图应与矩形同组。WebGL2 不可用时使用软件近似，边缘和拖影会有差异。
+
+### 双翼透视字
+
+`text` 设置 `wing:'left'` 或 `'right'` 时，`x/y` 表示展开中心，`gap` 是中心到文字内沿的距离。`width/height` 是单翼宽度和外侧字高；`near` 是内外字高比，`depth` 控制外侧横向放大，`rise` 是外侧相对内侧抬高的距离（负数向下）。`spread` 从 0 到 1 让文字从中心展开，`scanlines` 设置扫描线强度，`boldness` 设置额外加粗量。
+
+```js
+for(const [wing,value] of [['left','12.5'],['right','亿美元']]) {
+  text({wing,text:value,start:0,duration:2.4,x:960,y:480,gap:150,width:750,height:177,
+    spread:0,near:.6,depth:.69,rise:32,color:'#17ffbe',glow:'#00ffae',blur:33,
+    scanlines:.39,boldness:1}, to(.56,{spread:1},'out'))
+}
+```
+
+图层可选 `holdout:[x1,y1,x2,y2,x3,y3,...]`，按 1920×1080 舞台坐标手工指定不绘制的前景多边形；`holdoutX/Y` 平移遮挡区，可用关键帧调整。不会自动识别人像。
+
 ## 用 Agent 制作视频
 
 在安装目录用 Node.js 运行以下 ES 模块，替换为实际路径。已有视频可将 mode 改为 video，传入 video 和可选 srt 绝对路径，省略 duration。blank 和 motion 使用 30 fps 黑色底片。素材复制不自动上轨。
