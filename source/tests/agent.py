@@ -369,16 +369,32 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             assert p.locator('#trackLabels [data-track]').count()==0
             assert bubble.locator('.timeBlock').count()>=3
             assert bubble.get_by_text('cover.jpg',exact=True).count()==1
+            p.click('[data-tab="hierarchy"]')
+            bubble.get_by_text('title',exact=True).click()
+            p.wait_for_selector('.selectionBox.locked')
+            assert p.locator('.objectTag').inner_text()=='title'
+            assert p.locator('#hierarchy .objectName[aria-pressed=true]').inner_text()=='title'
+            assert p.locator('#inspector .objectTiming').inner_text()=='00:00:00.300 – 00:00:00.500'
+            assert p.locator('#focusRange').is_visible()
+            assert p.locator('#trackLabels .focused').get_attribute('data-group')=='motion'
+            assert bubble.locator('[aria-pressed=true]').inner_text()=='title'
             p.click('#trackLabels [data-group="audio"]')
             assert p.locator('#dock').bounding_box()==dock
             assert bubble.locator('.timeBlock').count()==1
+            bubble.locator('.timeBlock').click()
+            assert p.locator('#objectSelection').inner_text()=='voice.wav'
+            assert p.locator('#trackLabels .focused').get_attribute('data-group')=='audio'
+            assert not p.locator('.objectTag').is_visible()
             bubble.locator('.timeBlock').dblclick()
             p.wait_for_selector("#mixBody section")
             assert "voice.wav" in p.locator("#mixBody section").first.inner_text()
             p.click("#mixClose")
             p.keyboard.press('Escape')
             assert not bubble.is_visible()
-            p.locator("#tracks").click(position={"x":120,"y":int(p.locator('[data-group="subtitle"]').evaluate("n=>n.offsetTop+14"))},button="right")
+            cue_pos={"x":120,"y":int(p.locator('[data-group="subtitle"]').evaluate("n=>n.offsetTop+14"))}
+            p.locator("#tracks").click(position=cue_pos)
+            assert p.locator('#objectSelection').inner_text()=='第 1 句'
+            p.locator("#tracks").click(position=cue_pos,button="right")
             p.wait_for_selector("#commands")
             p.keyboard.press("Escape")
             assert p.locator('#dock').bounding_box()==dock
@@ -422,7 +438,29 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             p.mouse.move(x + 80, y - 30, steps=6)
             p.mouse.up()
             p.wait_for_function("document.querySelector('#saved').textContent.includes('已保存')")
-            assert call("getState")["layers"][-1]["style"]["x"] > 1000
+            moved=call("getState")["layers"][-1]
+            assert moved["style"]["x"] > 1000
+            assert p.locator('.objectTag').inner_text()=='新文字'
+            assert p.locator('#hierarchy .objectRow.selected .objectName').inner_text()=='新文字'
+            p.keyboard.press("Control+z")
+            p.keyboard.press("Control+y")
+            p.click('#trackLabels [data-group="motion"]')
+            selected=p.locator('.timeBlock[aria-pressed=true]')
+            assert selected.inner_text()=='新文字'
+            p.wait_for_function("document.querySelector('#compositionBubble').getAnimations().length===0")
+            block=selected.bounding_box()
+            x,y=block["x"]+block["width"]-3,block["y"]+12
+            p.mouse.move(x,y)
+            p.mouse.down()
+            p.mouse.move(x-45,y,steps=4)
+            assert abs(p.locator('#focusRange').bounding_box()['width']-block['width']+45)<2
+            timing=p.locator('.objectTiming').inner_text()
+            p.mouse.up()
+            p.wait_for_function("document.querySelector('#saved').textContent.includes('已保存')")
+            trimmed=call('getState')['layers'][-1]
+            assert moved['uid']==trimmed['uid'] and moved['start']==trimmed['start'] and trimmed['end']<moved['end']
+            assert p.locator('.objectTiming').inner_text()==timing
+            p.keyboard.press('Escape')
             p.click('.sceneTools button:text-is("成片")')
             assert not p.locator('.selectionBox').is_visible()
             p.click('.sceneTools button:text-is("场景")')
@@ -430,6 +468,9 @@ with tempfile.TemporaryDirectory(dir=target) as tmp:
             p.reload()
             p.click('[data-tab="hierarchy"]')
             p.wait_for_selector('.objectRow:has-text("新文字")')
+            assert not p.locator('#focusRange').is_visible()
+            p.locator('.objectName:has-text("新文字")').click()
+            assert p.locator('.objectTiming').inner_text()==timing
             assert not errors, errors
             print("Library transfer, scene editing, preview and persistence OK")
             p.goto(url + "/#bot")

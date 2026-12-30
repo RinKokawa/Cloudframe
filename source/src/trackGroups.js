@@ -1,5 +1,5 @@
 import {icon,iconButton} from './icons'
-import {packBlocks, retime} from './timeBlocks.js'
+import {packBlocks, retime, sameBlock, visibleRange} from './timeBlocks.js'
 
 const groups = [
   ['motion','Motion','#b995ff'], ['video','视频','#64b7ff'],
@@ -43,7 +43,43 @@ export function trackGroups(container, api) {
     labels.append(button)
     return section
   })
-  const layout = {sections,rows:[],show,update,playhead,hit:y=>layout.rows.find(s=>y>=s.top && y<s.top+s.pitch)}
+  const layout = {sections,rows:[],show,update,playhead,select,dragging:()=>!!gesture,hit:y=>layout.rows.find(s=>y>=s.top && y<s.top+s.pitch)}
+  const selection=dock.querySelector('#objectSelection'),range=container.querySelector('#focusRange')
+  const caption=document.createElement('span'),duration=document.createElement('small')
+  let focused=null
+  function select(item) {
+    focused=item
+    selection.hidden=!item
+    selection.replaceChildren()
+    if(item){
+      const name=document.createElement('span')
+      name.textContent=caption.textContent=item.name
+      selection.append(icon(item.icon),name)
+      selection.title=item.name+' · '+item.start.toFixed(3)+' – '+item.end.toFixed(3)+' s'
+      range.replaceChildren(icon(item.icon),caption,duration)
+    }
+    for(const lane of sections)lane.button.classList.toggle('focused',lane.type===item?.lane)
+    for(const button of space.children)button.setAttribute('aria-pressed',String(sameBlock(button.block,item)))
+    if(active&&!gesture)revealSelected()
+    paintRange()
+  }
+  // This is a non-interactive outline, not a new track. Preserve the original
+  // overlap counts, waveform and filmstrip below it, including during a trim.
+  function paintRange(item=focused) {
+    const lane=layout.rows.find(s=>s.type===item?.lane)
+    const bounds=lane&&visibleRange(api.x(item.start),api.x(item.end),88,container.clientWidth)
+    range.hidden=!bounds
+    if(!bounds)return
+    const {x,width,clippedStart,clippedEnd}=bounds
+    Object.assign(range.style,{left:x+'px',width:Math.max(1,width-1)+'px',top:lane.y+'px',height:lane.height+'px'})
+    range.classList.toggle('clippedStart',clippedStart)
+    range.classList.toggle('clippedEnd',clippedEnd)
+    const single=lane.type==='motion' && !lane.items.some(other=>!sameBlock(item,other)&&other.start<item.end&&item.start<other.end)
+    range.classList.toggle('named',single && width>=80)
+    range.classList.toggle('dim',!!item.dim)
+    duration.hidden=width<154
+    duration.textContent=(item.end-item.start).toFixed(3).replace(/0$/,'')+' s'
+  }
   let preferred=Number(localStorage.getItem('cf.laneHeight'))||0
   const grip=document.getElementById('dockGrip')
   function measure(){
@@ -86,6 +122,8 @@ export function trackGroups(container, api) {
       for(const s of sections)s.button.hidden=!layout.rows.includes(s)
       measure()
     }
+    if(gesture?.next)return
+    paintRange()
     if (active && !gesture) render()
   }
   function show(section) {
@@ -97,15 +135,23 @@ export function trackGroups(container, api) {
     bubble.dataset.kind = active.type
     bubble.querySelector('strong').textContent = active.title+' 合成'
     space.parentElement.scrollTop = 0
-    render()
+    render();revealSelected()
   }
   close.onclick = () => show(null)
   add.onclick = () => api.add(active.type)
   document.addEventListener('keydown', e => {
     if (!active || e.key !== 'Escape' || document.querySelector('dialog[open]')) return
-    if (gesture) {gesture = null; render()}
+    if (gesture) cancel()
     else show(null)
   })
+  function cancel(){
+    gesture=null
+    api.preview()
+    paintRange();render()
+  }
+  function revealSelected(){
+    space.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'})
+  }
   function playhead(x) {
     lastHead = x
     if (!active) return
@@ -129,6 +175,8 @@ export function trackGroups(container, api) {
     for (const {item,level} of blocks) {
       const node = document.createElement('button')
       node.className = 'timeBlock'
+      node.block=item
+      node.setAttribute('aria-pressed',String(sameBlock(item,focused)))
       node.setAttribute('aria-readonly',String(!!item.locked))
       node.textContent = item.name
       if(item.locked)node.prepend(icon('lock',12))
@@ -136,15 +184,19 @@ export function trackGroups(container, api) {
       node.style.top = 4+level*33+'px'
       position(node,item)
       node.ondblclick = () => api.edit(item)
-      node.onkeydown = e => {if(e.key==='Enter')api.edit(item)}
+      node.onkeydown = e => {
+        if(e.key==='Enter'){e.preventDefault();api.edit(item)}
+        if(e.key===' '){e.preventDefault();e.stopPropagation();api.pick(item)}
+      }
       node.onpointerdown = e => {
         if (e.button || gesture || saving) return
         api.pause()
-        if (item.locked) return
+        if (item.locked) {api.pick(item);return}
         const rect = node.getBoundingClientRect(), pad = Math.min(7,rect.width/4)
         const edge = e.clientX < rect.left+pad ? 'left' : e.clientX > rect.right-pad ? 'right' : 'move'
         gesture = {node,x:e.clientX,edge,id:e.pointerId}
         node.setPointerCapture(e.pointerId)
+        api.pick(item,false)
       }
       node.onpointermove = e => {
         const g = gesture
@@ -156,7 +208,10 @@ export function trackGroups(container, api) {
         if (!g.next && Math.abs(dx)<3) return
         g.next = retime(item,g.edge,dx/(api.x(1)-api.x(0)),api.length())
         node.classList.add('dragging')
-        position(node,{...item,...g.next})
+        const preview={...item,...g.next}
+        position(node,preview)
+        paintRange(preview)
+        api.preview(preview)
         bubble.querySelector('small').textContent = `${g.next.start.toFixed(3)} – ${g.next.end.toFixed(3)} s`
       }
       node.onlostpointercapture = async e => {
@@ -168,9 +223,9 @@ export function trackGroups(container, api) {
         bubble.inert = true
         try {await api.commit(item,next)}
         catch (error) {api.error(error.message)}
-        finally {saving = false; bubble.inert = false; render()}
+        finally {saving = false; bubble.inert = false; api.preview(); paintRange(); render(); revealSelected()}
       }
-      node.onpointercancel = () => {gesture = null; render()}
+      node.onpointercancel = cancel
       space.append(node)
     }
   }

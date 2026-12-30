@@ -2,12 +2,10 @@ import {icon,iconButton} from './icons'
 import {library} from './library.js'
 import {scene} from './scene.js'
 import {localPose, poses, toLocal, recordPose} from './render.js'
-import {clipBlocks} from './timeBlocks.js'
+import {clipBlocks,layerBlock,layerTitle as title,shapeNames as names,shapeIcons,sameBlock,sceneBlocks} from './timeBlocks.js'
 
 const el=id=>document.getElementById(id)
-const names={card:'媒体',text:'文字',rect:'矩形',line:'线条',circle:'圆形'}
-const shapeIcons={card:'image',text:'type',rect:'rect',line:'minus',circle:'circle'}
-const title=l=>l.name||l.style?.title||l.style?.text||l.style?.asset?.split('/').pop()||names[l.type]
+
 const uid=()=>crypto.randomUUID()
 function node(parent,tag,text='',cls=''){
   const n=document.createElement(tag);n.className=cls;n.textContent=text;parent.append(n);return n
@@ -40,10 +38,10 @@ export function workspace(api){
   const inspector=node(main,'div','','wsPane');inspector.id='inspector'
   const leftPanes={assets:bin,hierarchy:tree,subs:aside}
   const rightPanes={properties:inspector,looks:el('looks'),motion:el('motionEdit')}
-  let selected=null, selectedClip=null, properties={}, mode='project', binView
+  let focus=null, properties={}, mode='project', binView
   const captionList=el('list')
-  function tab(bar,panes,name){
-    main.classList.remove(bar===left?'leftClosed':'rightClosed')
+  function tab(bar,panes,name,reveal=true){
+    if(reveal)main.classList.remove(bar===left?'leftClosed':'rightClosed')
     for(const [key,pane] of Object.entries(panes))pane.hidden=key!==name
     for(const b of bar.querySelectorAll('[data-tab]')){
       const active=b.dataset.tab===name
@@ -51,6 +49,7 @@ export function workspace(api){
     }
   }
   const showRight=name=>tab(el('rail'),rightPanes,name)
+  const inspect=()=>tab(el('rail'),rightPanes,'properties',false)
   const showLeft=name=>{
     tab(left,leftPanes,name)
     if(name==='hierarchy')drawTree()
@@ -60,28 +59,45 @@ export function workspace(api){
     const b=button(left,label,()=>showLeft(key));b.dataset.tab=key
   }
   for(const b of el('rail').querySelectorAll('[data-tab]'))b.onclick=()=>showRight(b.dataset.tab)
-  const sceneView=scene({...api,current:()=>selected,select:l=>select(l,false),save:commit,
+  const objects=()=>sceneBlocks(layers(),tl.tracks,YF.extraLayers,tl.settings)
+  const sceneView=scene({...api,objects,selection:()=>focus,pick:item=>pick(item,false),
+    pickCaption:()=>subtitle(active),save:commit,
     syncFields,addShape,editText:()=>{properties.text?.focus();properties.text?.select()}})
-  function refresh(){
-    if(selected&&!layers().includes(selected)){
-      selected=selected.uid?layers().find(l=>l.uid===selected.uid):null
-      if(!selected)mode='project'
-    }
+  // Selection lives only in the editor. It never changes the document revision
+  // or the order of the layers, even when several have the same title.
+  function setFocus(item,nextMode){
+    if(!sameBlock(focus,item))inspector.scrollTop=0
+    focus=item;mode=nextMode
+    api.highlight(item)
     if(!tree.hidden)drawTree()
+    sceneView.update()
+  }
+  function refresh(){
+    if(focus?.layer){
+      const l=focus.layer, list=layers()
+      const index=list.findIndex(other=>other===l||l.uid&&other.uid===l.uid)
+      if(index<0)setFocus(null,'project')
+      else setFocus(layerBlock(list[index],index),'layer')
+    }else if(!tree.hidden)drawTree()
     if(mode==='layer')layerInspector()
     else if(mode==='project')projectInspector()
+    else if(mode==='subtitle')subtitle(focus.index,false)
     sceneView.update();binView?.usage()
   }
   function commit(){api.save();refresh()}
   function select(l,jump=true){
     sceneView.closeMedia()
-    selected=l||null;selectedClip=null;mode=l?'layer':'project'
-    if(l){
+    inspect()
+    if(!l){
+      setFocus(null,'project');projectInspector()
+    }else{
       video.pause()
+      setFocus(layerBlock(l,layers().indexOf(l)),'layer')
       if(jump&&(video.currentTime<l.start||video.currentTime>=l.end))seek(l.start+Math.min(.05,(l.end-l.start)/2))
       sceneView.editing()
+      layerInspector()
     }
-    showRight('properties');refresh()
+    binView?.usage()
   }
   function create(type,style={},time=video.currentTime,duration=4){
     if(layers().length>=300)throw Error('一个工程最多 300 个 Motion 对象')
@@ -125,10 +141,11 @@ export function workspace(api){
     function item(l,depth){
       if(seen.has(l))return
       seen.add(l)
-      const line=row(tree);line.classList.add('objectRow');line.classList.toggle('selected',selected===l)
+      const line=row(tree);line.classList.add('objectRow');line.classList.toggle('selected',focus?.layer===l)
       line.style.paddingLeft=Math.min(depth*12,60)+'px'
       const b=button(line,title(l),()=>select(l),'objectName');b.title=`${title(l)} · ${l.start.toFixed(2)} – ${l.end.toFixed(2)} s`
       b.prepend(icon(shapeIcons[l.type]||'layers',14))
+      b.setAttribute('aria-pressed',String(focus?.layer===l))
       iconButton(button(line,'',()=>{l.hidden=!l.hidden;commit()}),l.hidden?'hidden':'eye',l.hidden?'显示':'隐藏')
       iconButton(button(line,'',()=>{l.locked=!l.locked;commit()}),l.locked?'lock':'unlock',l.locked?'解锁':'锁定')
       if(l.uid)for(const child of order)if(child.parent===l.uid)item(child,depth+1)
@@ -141,12 +158,14 @@ export function workspace(api){
       heading(tree,{motion:'合成片段',audio:'音频',subtitle:'字幕片段'}[type])
       for(const obj of objects){
         const b=button(tree,obj.name,()=>selectClip(obj,true),'objectName')
-        b.prepend(icon(({motion:'layers',audio:'wave',subtitle:'cc'})[type],14))
-        b.classList.toggle('picked',obj.clip===selectedClip)
+        b.prepend(icon(obj.icon,14))
+        b.classList.toggle('picked',sameBlock(focus,obj))
+        b.setAttribute('aria-pressed',String(sameBlock(focus,obj)))
       }
     }
     heading(tree,'主视频')
     button(tree,'主视频编排…',api.main)
+    tree.querySelector('.objectName[aria-pressed=true]')?.scrollIntoView({block:'nearest'})
   }
   const folded=new Set()
   function section(parent,name){
@@ -159,6 +178,34 @@ export function workspace(api){
   function begin(title){
     if(inspector.firstElementChild?.textContent!==title)inspector.scrollTop=0
     properties={};inspector.replaceChildren();heading(inspector,title)
+  }
+  function updateTiming({start,end}=focus){
+    properties.range.textContent=fmt(ms(start))+' – '+fmt(ms(end))
+    properties.range.title='时长 '+(end-start).toFixed(3)+' s'
+    if(properties.start)properties.start.value=+start.toFixed(4)
+    if(properties.duration)properties.duration.value=+(end-start).toFixed(4)
+    if(mode==='main'||mode==='subtitle')properties.range.dataset.duration=(end-start).toFixed(3)+' s'
+  }
+  function beginObject(){
+    const {name,icon:glyph,kind,layer,locked}=focus
+    properties={};inspector.replaceChildren()
+    const header=node(inspector,'h4','','objectHeader')
+    header.append(icon(glyph))
+    if(layer&&!locked){
+      const label=node(header,'label','','objectNameEdit')
+      node(label,'span','名称')
+      const input=node(label,'input')
+      input.type='text';input.value=name;input.title=name+' · 编辑名称'
+      input.onchange=()=>{layer.name=input.value;commit()}
+      input.onkeydown=e=>{
+        if(e.key==='Escape'){input.value=name;e.stopPropagation()}
+        if(e.key==='Enter'&&!e.isComposing)input.blur()
+      }
+    }else node(header,'strong',name).title=name
+    if(locked)header.append(icon('lock',13))
+    node(header,'small',kind)
+    properties.range=node(inspector,'div','','objectTiming')
+    updateTiming()
   }
   function projectInspector(){
     if(!inspector.firstElementChild?.classList.contains('propertySection'))inspector.scrollTop=0
@@ -195,13 +242,13 @@ export function workspace(api){
     if(time)time.textContent=fmt(ms(video.duration))
   })
   function syncFields(){
-    if(!selected)return
-    const pose=localPose(selected,video.currentTime)
+    if(!focus?.layer)return
+    const pose=localPose(focus.layer,video.currentTime)
     for(const key of ['x','y','scale','rotate','opacity'])if(properties[key]&&document.activeElement!==properties[key])properties[key].value=+pose[key].toFixed(3)
   }
   function layerInspector(){
-    const l=selected, p=localPose(l,video.currentTime),list=layers(),i=list.indexOf(l)
-    begin(`Motion　/　${names[l.type]||l.type}`)
+    const l=focus.layer, p=localPose(l,video.currentTime),list=layers(),i=list.indexOf(l)
+    beginObject()
     const group=node(inspector,'fieldset');group.disabled=!!l.locked
     if(l.locked)button(inspector,'解除锁定',()=>{l.locked=false;commit()})
     function prop(box,label,key,options={},fallback=0){
@@ -213,11 +260,10 @@ export function workspace(api){
         commit()
       },options)
     }
-    field(group,'名称',title(l),v=>{l.name=v;commit()},{type:'text'})
     if(l.type==='text')prop(group,'内容','text',{type:'text'},'')
     const r=row(group)
-    field(r,'开始 / s',l.start,v=>{l.end=Math.min(86400,l.end+v-l.start);l.start=v;commit()},{min:0,max:Math.min(86399.99,api.length()-.01)})
-    field(r,'时长 / s',l.end-l.start,v=>{l.end=l.start+v;commit()},{min:.01,max:86400-l.start})
+    properties.start=field(r,'开始 / s',l.start,v=>{l.end=Math.min(86400,l.end+v-l.start);l.start=v;commit()},{min:0,max:Math.min(86399.99,api.length()-.01)})
+    properties.duration=field(r,'时长 / s',l.end-l.start,v=>{l.end=l.start+v;commit()},{min:.01,max:86400-l.start})
     const transform=section(group,'变换')
     const pos=row(transform);prop(pos,'X','x');prop(pos,'Y','y')
     const rotate=row(transform);prop(rotate,'缩放','scale',{min:.01,max:100});prop(rotate,'旋转 °','rotate')
@@ -233,6 +279,9 @@ export function workspace(api){
     if(l.type!=='card'){
       if(/^#[\da-f]{3}$/i.test(p.color))p.color='#'+[...p.color.slice(1)].map(c=>c+c).join('')
       prop(transform,'颜色','color',{type:'color'})
+      const swatch=properties.color
+      const hex=node(swatch.parentElement,'output',swatch.value.toUpperCase())
+      swatch.oninput=()=>{hex.value=swatch.value.toUpperCase()}
     }else{
       prop(group,'标题','title',{type:'text'},'')
       if(p.asset?.startsWith('Assets/Videos/'))prop(group,'素材入点 / s','offset',{min:0})
@@ -272,16 +321,24 @@ export function workspace(api){
       })
     }
   }
+  function pick(item,jump=true){
+    if(!item)return select(null)
+    if(item.layer)select(item.layer,jump)
+    else if(item.clip)selectClip(item,jump)
+  }
   function selectClip(item,jump=false){
-    sceneView.closeMedia();selected=null;selectedClip=item.clip;mode='clip';video.pause()
-    if(jump)seek(item.start)
-    showRight('properties');refresh()
+    sceneView.closeMedia();video.pause();inspect()
+    const visual=item.visual??(item.lane!=='audio'&&objects().find(block=>sameBlock(item,block))?.visual)
+    setFocus({...item,visual},'clip')
+    if(jump&&(video.currentTime<item.start||video.currentTime>=item.end))seek(item.start)
+    if(visual)sceneView.editing()
     const track=tl.tracks[item.index],clip=structuredClone(item.clip)
-    begin({video:'补充视频',subtitle:'字幕片段',audio:'音频片段',motion:'Motion 片段'}[track.type])
-    node(inspector,'strong',item.name)
+    beginObject()
     const g=node(inspector,'fieldset');g.disabled=!!track.locked
     const input=(p,key,label,obj=clip,fallback=0,options={min:0})=>field(p,label,obj[key]??fallback,v=>obj[key]=v,options)
-    const time=row(g);input(time,'start','开始 / s');input(time,'duration','时长 / s',clip,1,{min:.01})
+    const time=row(g)
+    properties.start=input(time,'start','开始 / s')
+    properties.duration=input(time,'duration','时长 / s',clip,1,{min:.01})
     if(['audio','video'].includes(track.type)){
       const a=row(g);input(a,'offset','素材入点');input(a,'volume','音量',clip,1,{min:0,max:4})
       const mute=node(node(g,'label','静音'),'input');mute.type='checkbox';mute.checked=!!clip.muted;mute.oninput=()=>clip.muted=mute.checked
@@ -318,9 +375,11 @@ export function workspace(api){
       api.sequence(clips)
     }
     if(splitNow)return split()
-    selected=selectedClip=null;mode='main';sceneView.closeMedia();sceneView.update()
-    showRight('properties');begin('主视频　/　片段 '+(index+1))
-    node(inspector,'strong',clip.asset==='@source'?'原片':clip.asset.split('/').pop())
+    sceneView.closeMedia();inspect()
+    setFocus({lane:'video',index,icon:'film',kind:'主视频 · '+(index+1),
+      name:clip.asset==='@source'?'原片':clip.asset.split('/').pop(),
+      start:cursor-(clip.end-clip.start),end:cursor},'main')
+    beginObject()
     const trim=row(inspector)
     field(trim,'素材入点 / s',clip.start,v=>clip.start=v,{min:0})
     field(trim,'素材出点 / s',clip.end,v=>clip.end=v,{min:.08})
@@ -331,20 +390,20 @@ export function workspace(api){
     button(inspector,'完整编排…',api.main)
     node(inspector,'p','调整主视频不会移动 Motion、字幕和声音对象。','wsHint')
   }
-  function subtitle(i){
+  function subtitle(i,reveal=true){
     if(!rows[i])return
-    selected=selectedClip=null;mode='subtitle';sceneView.closeMedia();sceneView.update();showRight('properties')
-    begin('字幕　/　'+(i+1))
+    if(reveal){sceneView.closeMedia();inspect()}
+    setFocus({lane:'subtitle',index:i,icon:'cc',kind:'字幕',name:'第 '+(i+1)+' 句',start:rows[i].a,end:rows[i].b},'subtitle')
+    beginObject()
     for(const [label,key,value] of [['译文','zh',zh(i)],['原文','edits',txt(i)]]){
       const input=node(node(inspector,'label',label),'textarea');input.value=value||'';input.rows=3
       input.onchange=()=>{(data[key]??={})[i]=input.value;render();sync(true);api.save()}
     }
-    node(inspector,'p',`${fmt(ms(rows[i].a))} – ${fmt(ms(rows[i].b))}`)
     const actions=row(inspector);button(actions,'对轴与编辑',()=>edit(i));button(actions,'单句样式',()=>{go(i);el('scope').selectedIndex=1;showRight('looks');panel()})
   }
   captionList.addEventListener('click',e=>{const cue=e.target.closest('.cue');if(cue)subtitle(+cue.dataset.index)})
   function preview(item,url,type,count,insert,transfer,folder,setFolder){
-    selected=selectedClip=null;mode='asset';showRight('properties');sceneView.media(item,url,type)
+    setFocus(null,'asset');showRight('properties');sceneView.media(item,url,type)
     begin('素材　/　'+type);node(inspector,'strong',item.name)
     node(inspector,'p',(item.scope==='user'?'用户素材':'项目素材 · 使用 '+count+' 次')+(item.duration?` · ${item.duration.toFixed(2)} s`:''))
     field(inspector,'本机素材文件夹',folder,setFolder,{type:'text',placeholder:'输入名称归类，留空取消'})
@@ -400,7 +459,25 @@ export function workspace(api){
     }
     grip.ondblclick=()=>{localStorage.removeItem(key);main.style.removeProperty(property)}
   }
-  return {refresh,subtitle,primary,dragging:sceneView.dragging,update(){sceneView.update();if(selected?.frames?.length)syncFields()},
-    pick(item){if(item.layer)select(item.layer);else if(item.clip)selectClip(item)},
+  function update(){
+    sceneView.update()
+    if(focus?.layer?.frames?.length)syncFields()
+    if(mode==='subtitle'){
+      const r=rows[focus.index]
+      if(r&&(r.a!==focus.start||r.b!==focus.end)){
+        focus.start=r.a;focus.end=r.b
+        api.highlight(focus);updateTiming()
+      }
+    }
+  }
+  return {refresh,subtitle,primary,dragging:()=>sceneView.dragging()||api.retiming(),update,selection:()=>focus,
+    pick,previewTime(item){if(focus&&properties.range)updateTiming(item)},
+    rebind(){
+      if(focus?.clip){
+        const item=clipBlocks(tl.tracks,focus.lane).find(block=>sameBlock(block,focus))
+        if(item)return selectClip(item)
+      }
+      select(null)
+    },
     project(){select(null)},closeMedia:sceneView.closeMedia,assets:binView.refresh}
 }

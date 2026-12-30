@@ -1,4 +1,5 @@
 import {icon,iconButton} from './icons'
+import {blockAt} from './timeBlocks.js'
 import {poses, toLocal, localPose, recordPose} from './render.js'
 
 export function scene(api) {
@@ -20,7 +21,11 @@ export function scene(api) {
   plane.className='scenePlane'
   plane.innerHTML='<div class="safeFrame"></div><div class="selectionBox" hidden><i></i><i></i><i></i><i></i><b title="旋转"></b></div>'
   viewport.append(plane)
-  const box=plane.querySelector('.selectionBox')
+  const box=plane.querySelector('.selectionBox'),letters=screen.querySelector('#letters')
+  const tag=document.createElement('span')
+  tag.className='objectTag';tag.hidden=true
+  viewport.append(tag)
+  let tagged,planeWidth=0,viewWidth=0,viewHeight=0
   let editing=true, zoom=1, dx=0, dy=0, drag=null, player=null
   const ctx=document.createElement('canvas').getContext('2d')
   const rack=document.getElementById('canvasTools'), status=document.getElementById('toolStatus'), tip=document.getElementById('toolTip')
@@ -28,7 +33,7 @@ export function scene(api) {
   draft.className='shapeDraft';draft.hidden=true;plane.append(draft)
   let tool='pointer'
   const tools=[
-    ['pointer','选择','V','拖动对象移动，拖动控制点缩放或旋转'],
+    ['pointer','选择','V','拖动对象移动，拖动控制点缩放或旋转 · Ctrl + 单击切换重叠对象'],
     ['hand','抓手','H','拖动画布平移，滚轮缩放'],
     ['zoomin','缩放','Z','单击放大，按住 Alt 单击缩小'],
     ['type','文字','T','在画布中单击以添加文字'],
@@ -63,10 +68,12 @@ export function scene(api) {
   }
   function locate(){
     const ratio=YF.timeline.settings.width/YF.timeline.settings.height
-    const width=Math.max(1,Math.min(viewport.clientWidth-24,(viewport.clientHeight-24)*ratio))
+    viewWidth=viewport.clientWidth;viewHeight=viewport.clientHeight
+    const width=Math.max(1,Math.min(viewWidth-24,(viewHeight-24)*ratio))
     const transform=`translate(${dx}px,${dy}px) scale(${zoom})`
     Object.assign(screen.style,{width:width+'px',height:width/ratio+'px',transform})
     const w=Math.min(width,width/ratio*16/9)
+    planeWidth=w
     Object.assign(plane.style,{width:w+'px',height:w*9/16+'px',transform})
     fit.textContent=zoom===1&&!dx&&!dy?'适应':Math.round(zoom*100)+'%'
     update()
@@ -77,15 +84,36 @@ export function scene(api) {
   }
   function visible(l,p){return !p.hidden && video.currentTime>=l.start && video.currentTime<l.end}
   function update(){
-    const layer=api.current()
-    box.hidden=true
-    if(!editing||tool!=='pointer'||!layer||player)return
-    const p=poses(api.layers(),video.currentTime).get(layer)
-    if(!p||!visible(layer,p))return
+    const item=api.selection(),layer=item?.layer||item?.visual
+    const show=editing&&tool==='pointer'&&!player
+    letters.classList.toggle('selectedCue',!!(show&&video.paused&&item?.lane==='subtitle'&&!item.clip&&
+      video.currentTime>=item.start&&video.currentTime<item.end))
+    if(!show||!layer){box.hidden=tag.hidden=true;return}
+    const p=item.layer?poses(api.layers(),video.currentTime).get(layer):localPose(layer,video.currentTime)
+    if(!p||!visible(layer,p)){box.hidden=tag.hidden=true;return}
     const [w,h]=size(layer,p)
+    const width=w*Math.abs(p.scale),height=h*Math.abs(p.scale)
     box.hidden=false
-    box.classList.toggle('locked',!!layer.locked)
-    Object.assign(box.style,{left:p.x/19.2+'%',top:p.y/10.8+'%',width:w*Math.abs(p.scale)/19.2+'%',height:h*Math.abs(p.scale)/10.8+'%',transform:`translate(-50%,-50%) rotate(${p.rotate}deg)`})
+    box.classList.toggle('locked',!!layer.locked||!item.layer)
+    Object.assign(box.style,{left:p.x/19.2+'%',top:p.y/10.8+'%',width:width/19.2+'%',height:height/10.8+'%',transform:`translate(-50%,-50%) rotate(${p.rotate}deg)`})
+    // The label is not part of the output canvas or the rotated/scaled gizmo.
+    if(tagged!==item){
+      tagged=item
+      const name=document.createElement('span');name.textContent=item.name
+      tag.replaceChildren(icon(item.icon,13),name)
+      if(item.locked)tag.append(icon('lock',12))
+    }
+    const scale=planeWidth*zoom/1920,rad=p.rotate*Math.PI/180
+    const x=viewWidth/2+dx+(p.x-960)*scale,y=viewHeight/2+dy+(p.y-540)*scale
+    const c=Math.abs(Math.cos(rad)),s=Math.abs(Math.sin(rad))
+    const halfW=(width*c+height*s)*scale/2,halfH=(width*s+height*c)*scale/2
+    tag.hidden=!video.paused||x+halfW<0||x-halfW>viewWidth||y+halfH<0||y-halfH>viewHeight
+    if(!tag.hidden){
+      const left=Math.max(6,Math.min(x-halfW,viewWidth-96))
+      const gap=box.classList.contains('locked')?6:Math.max(26,26*zoom)
+      const top=y-halfH>gap+30?y-halfH-gap-26:Math.min(viewHeight-27,y+halfH+gap)
+      Object.assign(tag.style,{left:left+'px',top:top+'px',maxWidth:Math.min(200,viewWidth-left-6)+'px'})
+    }
   }
   function reset(){dx=dy=0;zoom=1;locate()}
   function changeZoom(factor){zoom=Math.min(4,Math.max(.25,zoom*factor));locate()}
@@ -121,17 +149,27 @@ export function scene(api) {
       if(start.x<0||start.y<0||start.x>1920||start.y>1080)return
       drag={shape:tool==='type'?'text':tool,start,style:{x:Math.round(start.x),y:Math.round(start.y)}}
     }else {
-      const handle=box.contains(e.target)
-      const layer=handle?api.current():layers.findLast(l=>{
-        const p=world.get(l)
-        if(!visible(l,p)||l.locked||!p.scale)return false
-        const [w,h]=size(l,p), q=toLocal(start,p)
-        return Math.abs(q.x)<=w/2&&Math.abs(q.y)<=h/2
-      })
-      api.select(layer)
+      const handle=!e.ctrlKey&&box.contains(e.target)
+      let item=api.selection()
+      if(!handle){
+        const caption=letters.getBoundingClientRect()
+        if(!e.ctrlKey&&caption.width&&e.clientX>=caption.left&&e.clientX<=caption.right&&
+            e.clientY>=caption.top&&e.clientY<=caption.bottom)return api.pickCaption()
+        const hits=api.objects().filter(({layer,visual,locked})=>{
+          const l=layer||visual
+          if(locked||!l||video.currentTime<l.start||video.currentTime>=l.end)return false
+          const p=layer?world.get(layer):localPose(l,video.currentTime)
+          if(p.hidden||!p.scale)return false
+          const [w,h]=size(l,p), q=toLocal(start,p)
+          return Math.abs(q.x)<=w/2&&Math.abs(q.y)<=h/2
+        })
+        item=blockAt(hits,video.currentTime,e.ctrlKey?item:null,e.ctrlKey)
+      }
+      api.pick(item)
+      const layer=item?.layer
       if(!layer||layer.locked)return
       const parent=layers.find(l=>l.uid&&l.uid===layer.parent)
-      drag={layer,start,pose:world.get(layer),parent:world.get(parent),original:layer.style,frames:layer.frames,
+      drag={layer,start,x:e.clientX,y:e.clientY,pose:world.get(layer),parent:world.get(parent),original:layer.style,frames:layer.frames,
         style:localPose(layer,video.currentTime),mode:handle?e.target.tagName:'DIV'}
     }
     viewport.setPointerCapture(e.pointerId)
@@ -155,6 +193,7 @@ export function scene(api) {
         transform:'translate(-50%,-50%) rotate('+(style.rotate||0)+'deg)',borderRadius:shape==='circle'?'50%':'0'})
       return
     }
+    if(!drag.changed&&Math.hypot(drag.x-e.clientX,drag.y-e.clientY)<2)return
     const {layer,start,pose,parent,style,mode}=drag
     const cur=point(e), out={}
     const distance=q=>Math.hypot(q.x-pose.x,q.y-pose.y)
@@ -196,7 +235,7 @@ export function scene(api) {
   viewport.onpointercancel=()=>end(true)
   viewport.onlostpointercapture=()=>end(false)
   viewport.addEventListener('click',e=>{if(editing&&!document.fullscreenElement&&!player)e.stopPropagation()},true)
-  viewport.ondblclick=()=>{if(editing&&!player&&api.current()?.type==='text')api.editText()}
+  viewport.ondblclick=()=>{if(editing&&!player&&api.selection()?.layer?.type==='text')api.editText()}
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&!document.querySelector('dialog[open]')){end(true);closeMedia();chooseTool('pointer')}
   })

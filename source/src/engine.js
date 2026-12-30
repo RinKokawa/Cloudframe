@@ -4,7 +4,7 @@ import {chapterRuler} from './chapterRuler'
 import {icon,iconButton} from './icons'
 import {captionInspector} from './captionInspector.js'
 import {workspace} from './workspace.js'
-import {clipBlocks} from './timeBlocks.js'
+import {blockAt,clipBlocks,layerBlock} from './timeBlocks.js'
 import {trackGroups} from './trackGroups'
 import {mixer} from './mixer'
 import {arrange} from './arrange'
@@ -115,7 +115,7 @@ export function startStudio(ui){
   rulerHeight,
   x:t=>X(t),length:()=>length(),pause:()=>v.pause(),error:toast,
   wheel:(e,x)=>timelineWheel(e,x),seek:x=>{v.pause();seekTo(at(x))},
-  pick:item=>studio?.pick(item),
+  pick:(item,jump)=>studio?.pick(item,jump),preview:item=>studio?.previewTime(item),
   add:type=>openMixer('tracks',0,false,{type}),
   edit:item=>{
    if(item.clip)return openMixer('tracks',item.index,false,{position:item.position})
@@ -132,6 +132,7 @@ export function startStudio(ui){
     window.studioSave();tick();studio.refresh()
     return
    }
+   if(tl.tracks[item.index]?.clips[item.position]!==item.clip)throw Error('片段已更新，请重试')
    const tracks=structuredClone(tl.tracks)
    const clip=tracks[item.index].clips[item.position]
    clip.start=next.start;clip.duration=next.end-next.start
@@ -150,7 +151,10 @@ export function startStudio(ui){
   data={id:key,base:defaults(),edits:{},fx:{},...x.edit};sourceTimes.forEach((t,i)=>assign(i,t));restoreTimes(data);render()
   if(typeof loadEnding==='function')loadEnding()
   cut=x.cut||[null,null];code=x.code;layers=x.layers;box.value=code;box.dataset.modified='0';lastPaint=-1;dirty=true;last=project()
-  active=-2;sync(true);drawFx(v.currentTime);studio?.refresh();el('result').textContent=layers.length+' 个图层'
+  // Restoring an edit replaces layer objects. Rebuild the timeline bindings
+  // immediately, even if the transport is paused and no seek will fire.
+  active=-2;sync(true);studio?.refresh();tick()
+  el('result').textContent=layers.length+' 个图层'
  }
  function travel(from,to){if(studio?.dragging()||mediaPending||!from.length||document.querySelector('dialog[open]'))return;to.push(last);apply(JSON.parse(from.pop()));schedule()}
  el('undoBtn').onclick=()=>travel(undo,redo);el('redoBtn').onclick=()=>travel(redo,undo)
@@ -279,10 +283,7 @@ export function startStudio(ui){
  function drawTracks(){
   const w=cv.clientWidth,d=devicePixelRatio
   const subs=subtitlesVisible()
-  motionLane.items=layers.map((layer,index)=>({layer,index,start:layer.start,end:layer.end,
-   offset:layer.style?.asset?.startsWith('Assets/Videos/')?layer.style.offset??0:undefined,
-   locked:layer.locked,dim:layer.hidden,
-   name:layer.name||layer.style?.title||layer.style?.text||layer.style?.asset?.split('/').pop()||layer.type}))
+  motionLane.items=layers.map(layerBlock)
   for(const [a,b,k] of [...creditSlots,...placements])if(rows[a-1]&&rows[b-1])
    motionLane.items.push({start:rows[a-1].a,end:Math.max(rows[b-1].b,rows[a-1].a+2.6),name:creditInfo[k]?.[1]||'资料卡',locked:true})
   motionLane.items.push(...clipBlocks(tl.tracks,'motion'))
@@ -412,13 +413,14 @@ export function startStudio(ui){
   const lane=layout.hit(e.offsetY)
   if(lane===videoLane)studio.primary(t)
   if(lane===motionLane||lane===audioLane){
-   const hit=lane.items.findLast(item=>item.start<=t&&item.end>t)
-   if(hit)studio.pick(hit)
+   studio.pick(blockAt(lane.items,t,studio.selection(),e.altKey),false)
   }
-  if(isCaption(e.offsetY,t)){
-   const i=rows.findIndex(r=>r.a<=t&&t<=r.b)
+  if(lane===subtitleLane&&!isCaption(e.offsetY,t)){
+   studio.pick(blockAt(clipBlocks(tl.tracks,'subtitle').filter(b=>!tl.tracks[b.index].hidden),t,studio.selection(),e.altKey),false)
+  }else if(lane===subtitleLane){
+   const i=rows.findIndex((r,i)=>r.a<=t&&t<r.b&&(zh(i)||txt(i)))
    if(i>=0)studio.subtitle(i)
-   if(i>=0&&span<160){const r=rows[i],edge=e.offsetX-X(r.a)<7?'a':X(r.b)-e.offsetX<7?'b':'move';drag={i,a:r.a,b:r.b,t,edge}}
+   if(i>=0&&span<160){const r=rows[i],edge=e.offsetX-X(r.a)<7?'a':X(r.b)-e.offsetX<7?'b':'move';drag={i,a:r.a,b:r.b,t,edge,x:e.clientX}}
   }
   seekTo(t)
  }
@@ -434,7 +436,9 @@ export function startStudio(ui){
     hint.classList.toggle('nearRight',e.offsetX>cv.clientWidth-106)
    }
    cv.style.cursor=hit?'grab':'crosshair'
-   cv.title=hit?hit.group.map(m=>fmt(ms(m.time))+'  '+m.title).join('\n'):'右键字幕片段打开菜单 · 双击对轴 · Ctrl + 滚轮缩放'
+   const lane=layout.hit(e.offsetY)
+   cv.title=hit?hit.group.map(m=>fmt(ms(m.time))+'  '+m.title).join('\n'):
+    lane===motionLane||lane===audioLane?'Alt + 单击切换重叠对象 · 双击展开合成 · Ctrl + 滚轮缩放':'右键字幕片段打开菜单 · 双击对轴 · Ctrl + 滚轮缩放'
    return
   }
   let t=at(e.offsetX)
@@ -447,6 +451,8 @@ export function startStudio(ui){
    if(!drag.raf)drag.raf=requestAnimationFrame(()=>{if(drag?.seek){drag.raf=0;seekTo(drag.dest)}})
    return
   }
+  if(!drag.changed&&Math.abs(e.clientX-drag.x)<3)return
+  drag.changed=true
   const {i,a,b,edge}=drag,lo=rows[i-1]?.b||0,hi=rows[i+1]?.a??length(),delta=limit(t-drag.t,lo-a,hi-b)
   const aa=edge==='a'?limit(t,lo,b-.08):edge==='b'?a:a+delta,bb=edge==='b'?limit(t,a+.08,hi):edge==='a'?b:b+delta
   assign(i,[ms(aa),ms(bb)]);dirty=true;seekTo(t)
@@ -461,7 +467,17 @@ export function startStudio(ui){
    }catch(e){mark.time=time;dirty=true;tick();toast(e.message)}
    return
   }
-  if(drag?.seek&&drag.dest!=null)seekTo(drag.dest);if(drag&&!drag.seek){const i=drag.i;data.times??={};data.times[i]=[ms(rows[i].a),ms(rows[i].b)];window.studioSave();render();sync(true)}drag=null}
+  if(drag?.seek&&drag.dest!=null)seekTo(drag.dest)
+  // Selecting a cue, even near its trim handles, must not write a timing edit.
+  if(drag?.changed){
+   const {i,a,b}=drag,r=rows[i]
+   if(ms(a)!==ms(r.a)||ms(b)!==ms(r.b)){
+    data.times??={};data.times[i]=[ms(r.a),ms(r.b)]
+    window.studioSave();render();sync(true)
+   }
+  }
+  drag=null
+ }
  cv.ondblclick=e=>{let t=at(e.offsetX);if(e.offsetY<rulerHeight)return openMixer('chapters');const lane=layout.hit(e.offsetY)
  if(!lane)return
  if(lane===videoLane)return arrangeMedia('main')
@@ -505,7 +521,8 @@ export function startStudio(ui){
     }
     lastPaint=-1;dirty=true
     resumeMedia={currentTime,volume:v.volume,rate:v.playbackRate,whole:span>=length()-.01}
-    studio.project();studio.assets()
+    if(payload.tracks)studio.rebind();else studio.project()
+    studio.assets()
     v.src='/media/'+encodeURIComponent(YF.id)+'/video?rev='+rev
     await new Promise((resolve,reject)=>{
      const done=e=>{
@@ -526,7 +543,7 @@ export function startStudio(ui){
  }
  studio=workspace({
   screen:base,video:v,req,notify:toast,seek:seekTo,at,length,tl,layers:()=>layers,
-  main:()=>arrangeMedia('main'),openMixer,lane:y=>layout.hit(y)?.type,
+  main:()=>arrangeMedia('main'),openMixer,highlight:layout.select,retiming:layout.dragging,lane:y=>layout.hit(y)?.type,
   repaint:()=>{lastPaint=-1;drawFx(v.currentTime)},
   save:()=>{window.studioSave();tick()},
   batch:tracks=>saveMedia({tracks}).catch(e=>toast(e.message)),

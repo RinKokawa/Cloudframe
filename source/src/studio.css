@@ -1,7 +1,7 @@
 html,body.studio{background:#0e1013;color:#d4d8df;font:13px "Segoe UI","Microsoft YaHei UI",sans-serif;margin:0;min-width:960px}
 body.studio{
   --panel:#202329;--bar:#1b1e23;--field:#16191e;--line:#343840;
-  --blue:#69b7ff;--sub:#a2abb9;--ink:#e4e8ee;--active:#2c4157;
+  --blue:#69b7ff;--sub:#a2abb9;--ink:#e4e8ee;--active:#2c4157;--object:#82c7ff;
   --mono:Consolas,monospace;--seam:4px;
   height:100vh;display:grid;grid-template-columns:42px minmax(0,1fr);
   grid-template-rows:36px minmax(232px,1fr) var(--timeline-height,205px) 23px;
@@ -109,8 +109,22 @@ body.studio{
 .studio .wsPane :is(input,textarea,select):focus{border-color:var(--blue)}
 .studio .wsPane button{padding:6px 8px;overflow:hidden;text-overflow:ellipsis}
 .studio .wsPane button:not(.blue):disabled{opacity:.48;cursor:default}
+#inspector .objectHeader{display:flex;align-items:center;gap:8px;margin:-12px -12px 0;padding:6px 12px;min-height:36px;border-left:3px solid var(--object);background:#25384a;color:#eef6ff;font-size:13px}
+#inspector .objectHeader svg{color:var(--object)}
+#inspector .objectHeader small{flex:none;margin-left:auto;color:#b8cfe1;font-size:12px;font-weight:400}
+#inspector .objectHeader strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#inspector .objectNameEdit{position:relative;margin:0;display:block;color:inherit}
+#inspector .objectNameEdit span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#inspector .objectNameEdit input{color:inherit;background:none;font-size:13px;font-weight:600;border-color:transparent;padding:2px 3px;text-overflow:ellipsis}
+#inspector .objectNameEdit input:hover{border-color:#506d88}
+#inspector .objectNameEdit input:focus{border-color:var(--object);background:#172536}
+#inspector .objectTiming{font:12px var(--mono);color:#9bcdfd;margin:10px 0;white-space:nowrap}
+#inspector .objectTiming[data-duration]::after{content:attr(data-duration);float:right;color:var(--sub)}
 #inspector .wsRow{flex-wrap:wrap;margin:5px 0;gap:8px}
 #inspector .wsField{display:grid;grid-template-columns:58px minmax(0,1fr);align-items:center;gap:6px;margin:8px 0}
+#inspector .wsField:has(input[type=color]){grid-template-columns:58px 32px minmax(0,1fr)}
+#inspector .wsField input[type=color]{padding:0 3px;cursor:pointer}
+#inspector .wsField output{font:13px var(--mono);color:var(--ink);user-select:text}
 #inspector .wsRow .wsField{min-width:104px;grid-template-columns:auto minmax(52px,1fr);margin:2px 0}
 #inspector .wsRow .wsField:has([type=number]){background:var(--field);border-radius:4px;padding-left:8px;border:1px solid var(--line);font-size:11px;white-space:nowrap}
 #inspector .wsRow .wsField:focus-within{border-color:var(--blue)}
@@ -140,7 +154,8 @@ fieldset>.propertySection:first-of-type{margin-top:12px}
 #hierarchy .wsRow{gap:3px}
 #hierarchy>.wsRow:first-child{flex-wrap:wrap}
 #hierarchy .objectRow{margin-bottom:2px;border-radius:3px}
-#hierarchy .objectRow.selected{background:var(--active)}
+#hierarchy .objectRow.selected,#hierarchy>button.objectName.picked{background:var(--active);box-shadow:inset 2px 0 var(--object)}
+#hierarchy .objectName[aria-pressed=true] svg{color:var(--object)}
 #hierarchy button.objectName{display:block;text-align:left;width:100%;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:none;border:0}
 #hierarchy .objectName svg{color:#95a7be;margin-right:8px}
 #hierarchy .objectRow button{border:0;padding:6px;background:transparent}
@@ -213,7 +228,11 @@ fieldset>.propertySection:first-of-type{margin-top:12px}
 .scenePlane:is(.guides,.snap-x):before,.scenePlane:is(.guides,.snap-y):after{content:'';background:#78caffad;position:absolute}
 .scenePlane:before{top:0;bottom:0;width:1px;left:50%}
 .scenePlane:after{left:0;right:0;height:1px;top:50%}
-.selectionBox{position:absolute;outline:1px solid #6ac3ff;pointer-events:auto;cursor:move}
+.selectionBox{position:absolute;outline:1.5px solid var(--object);box-shadow:0 0 0 3px #00193140;pointer-events:auto;cursor:move}
+.objectTag{position:absolute;z-index:6;display:flex;align-items:center;gap:4px;padding:3px 6px;background:#102c43f5;border:1px solid var(--object);border-radius:3px;color:#d2eaff;pointer-events:none;font-size:12px;line-height:16px}
+.objectTag span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.studio .objectTag svg.cfIcon{width:13px;height:13px}
+#screen:not(:fullscreen) #letters.selectedCue{outline:1px solid var(--object);outline-offset:4px}
 .selectionBox.locked{pointer-events:none;outline-color:#9bacc3}
 .selectionBox.locked>*{display:none}
 .selectionBox :is(i,b){position:absolute;background:white;border:1px solid #208be3;box-shadow:0 1px 4px #06162980;width:10px;height:10px;border-radius:2px;cursor:nwse-resize}
@@ -222,6 +241,7 @@ fieldset>.propertySection:first-of-type{margin-top:12px}
 .selectionBox i:nth-child(3){left:-5px;bottom:-5px;cursor:nesw-resize}
 .selectionBox i:nth-child(4){right:-5px;bottom:-5px}
 .selectionBox b{top:-25px;left:calc(50% - 5px);border-radius:50%;cursor:crosshair}
+.selectionBox b:after{content:'';position:absolute;top:9px;left:3px;width:1px;height:15px;background:var(--object);pointer-events:none}
 .mediaPreview{position:absolute;inset:0;z-index:7;background:#090e17;display:grid;place-items:center}
 .mediaPreview :is(img,video){width:100%;height:100%;object-fit:contain;position:absolute}
 .mediaPreview button{position:absolute;top:10px;right:10px}
@@ -336,6 +356,21 @@ fieldset>.propertySection:first-of-type{margin-top:12px}
 #dock>.bar #sequenceName{height:38px;min-width:88px;padding:0 10px;gap:7px;margin-left:-12px;background:var(--panel);box-shadow:inset 0 2px #539be3;border-radius:0;color:var(--ink)}
 #sequenceName svg{color:var(--blue)}
 #filmFrames{position:absolute;left:88px;pointer-events:none}
+#dock>.bar #objectSelection{flex:none;flex-shrink:1;min-width:0;display:flex;align-items:center;gap:6px;max-width:210px;overflow:hidden;padding-left:12px;color:#a2d1fd;font-size:12px;border-left:1px solid #465469}
+#objectSelection span,#focusRange span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#focusRange{position:absolute;display:flex;align-items:center;gap:6px;pointer-events:none;overflow:hidden;color:white;font-size:12px;border-radius:3px;background:#82c7ff0b;border:2px solid var(--object);box-shadow:0 0 0 1px #10151ecc}
+#focusRange.clippedStart{border-left:0;border-top-left-radius:0;border-bottom-left-radius:0}
+#focusRange.clippedEnd{border-right:0;border-top-right-radius:0;border-bottom-right-radius:0}
+#focusRange:not(.named)>*{display:none}
+#focusRange.named{padding:0 10px;background:#49426c}
+#focusRange.named.dim{background:#39344d;color:#c2c0cf}
+#focusRange.named:before,#focusRange.named:after{content:'';position:absolute;top:27%;height:46%;width:2px;background:#b2dbff;border-radius:2px}
+#focusRange.named:before{left:2px}
+#focusRange.named:after{right:2px}
+#focusRange.clippedStart:before,#focusRange.clippedEnd:after{display:none}
+#dock :is(#focusRange,#objectSelection) svg{width:13px;height:13px}
+#focusRange small{margin-left:auto;font:12px var(--mono);white-space:nowrap;color:#d8ddf2}
+@media(max-width:1120px){#dock>.bar #objectSelection{display:none}}
 #dockGrip{position:absolute;left:0;right:0;top:-4px;height:5px;cursor:row-resize;touch-action:none;z-index:3}
 #dockGrip::before{content:'';position:absolute;top:1px;left:calc(50% - 18px);width:36px;height:2px;background:#424d5b;border-radius:2px}
 #dockGrip:is(:hover,:active){background:#5faff54d}
@@ -505,3 +540,5 @@ body.studio:has(#editor[open]) .controls{flex-wrap:nowrap;height:38px;padding-bl
 .bubbleHead{position:absolute;left:0;top:36px;bottom:0;width:2px;background:#ff785e;pointer-events:none;z-index:2}
 #dock #trackLabels button:enabled:hover,#dock #trackLabels [aria-expanded=true]{background:#25374e;color:#e3f3ff}
 #dock #trackLabels button:focus-visible{outline:1px solid #65bbff;outline-offset:-2px}
+#dock #trackLabels button.focused{box-shadow:inset 3px 0 var(--object);background:#213548;color:#d3eaff}
+#dock .timeBlock[aria-pressed=true]{outline:2px solid var(--object);outline-offset:-2px;background:color-mix(in srgb,var(--surface) 82%,#729bda);color:white}

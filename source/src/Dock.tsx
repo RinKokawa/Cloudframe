@@ -42,6 +42,7 @@ export function Dock({children}:{children:ReactNode}){
           <button id="mixCfg" title="工程规格与字幕轴"><Icon name="settings"/>规格</button>
         </div>
         <span id="selection"/>
+        <span id="objectSelection" hidden/>
         <span className="grow"/>
         <div className="toolsCluster">
           <button id="filmstrip" title="视频缩略图" aria-label="视频缩略图" aria-pressed="true"><Icon name="film"/></button>
@@ -54,7 +55,7 @@ export function Dock({children}:{children:ReactNode}){
           <button id="whole" aria-label="全览时间轴" title="全览时间轴"><Icon name="fit"/><span>全览</span></button>
         </div>
       </div>
-      <div id="lanes"><canvas id="gpu"/><canvas id="tracks"/><canvas id="filmFrames" hidden/><i id="headLine"/><div id="hoverTime" hidden/></div>
+      <div id="lanes"><canvas id="gpu"/><canvas id="tracks"/><canvas id="filmFrames" hidden/><div id="focusRange" aria-hidden="true" hidden/><i id="headLine"/><div id="hoverTime" hidden/></div>
     </div>
     <dialog id="apiInfo"><h3>本机 Agent API</h3><p id="address"/><p>凭据和项目自动保存在本机。外部程序需读取 agent.token。</p><button id="openData">数据目录</button> <button id="openDocs">API 文档</button> <button id="hideApi">关闭</button></dialog>
   </>
