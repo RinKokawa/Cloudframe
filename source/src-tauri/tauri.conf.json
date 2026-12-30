@@ -1,6 +1,6 @@
 {
   "productName": "Cloudframe",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "identifier": "studio.tissue.cloudframe",
   "build": {
     "frontendDist": "../dist"

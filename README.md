@@ -6,7 +6,7 @@ A local-first Windows video editor for humans and AI agents. Edit bilingual subt
 
 ## 安装与升级
 
-在 Windows x64 上运行 Cloudframe-Setup-0.8.1.exe，可选择当前用户可写的空目录。安装版包含媒体工具，需要 WebView2。关闭应用后原地升级。程序退出时可双击 .cloudframe 文件打开，运行期间请从工作台打开工程。卸载保留工程和 %LOCALAPPDATA%\Cloudframe 下的用户数据。首次启动自动沿用旧版令牌、最近工程及本机播放位置。工程扫描根目录可写入该用户目录下的 projects.local。
+在 Windows x64 上运行 Cloudframe-Setup-0.8.2.exe，可选择当前用户可写的空目录。安装版包含媒体工具，需要 WebView2。关闭应用后原地升级。程序退出时可双击 .cloudframe 文件打开，运行期间请从工作台打开工程。卸载保留工程和 %LOCALAPPDATA%\Cloudframe 下的用户数据。首次启动自动沿用旧版令牌、最近工程及本机播放位置。工程扫描根目录可写入该用户目录下的 projects.local。
 
 [GitHub 源码](https://github.com/RinKokawa/Cloudframe) · [Gitee 源码](https://gitee.com/rinkokawa/Cloudframe)
 
