@@ -28,7 +28,7 @@ text({start, duration: 3, text: '晚安', x: 960, y: 200, opacity: 0, scale: .5}
 
 to 仅插值数值，支持 linear、smooth、in、out、back。多个步骤默认依次执行，parallel 让它们同时开始。层时长取 duration 和所有步骤完成时间的较大值。脚本在独立 Worker 中运行，2 秒超时，最多 300 层。请只运行自己信任的代码。不直接运行 React、Remotion 或 Motion Canvas 项目。
 
-### 实验性三维场景 scene3D（v0.8.2 标签之后的开发版）
+### 实验性三维场景 scene3D（v0.9.0）
 
 `scene3D()` 创建 `scene3d` 图层，当前提供一个程序化瓶身与双色胶囊场景，需要 WebGL2。旧版不能打开含此图层的工程。图层可与 2D 图形、文字叠加；非通用模型导入器。完整案例见 `source/examples/space.mjs`。
 
