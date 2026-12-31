@@ -99,13 +99,20 @@ pub fn check(p: &Project, d: &V) -> R<()> {
         let (a, b) = (num(&l["start"])?, num(&l["end"])?);
         if !matches!(
             l["type"].as_str(),
-            Some("text" | "rect" | "circle" | "line" | "card")
+            Some("text" | "rect" | "circle" | "line" | "card" | "scene3d")
         ) || a < 0.
             || a >= b
             || b > 86400.
             || (!l["style"].is_null() && !l["style"].is_object())
         {
             return Err("图层无效".into());
+        }
+        if l["type"] == "scene3d" {
+            for field in ["width", "height"] {
+                if num(&l["style"][field])? <= 0. {
+                    return Err("三维场景尺寸错误".into());
+                }
+            }
         }
         if l["type"] == "card" {
             let style = &l["style"];

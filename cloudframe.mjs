@@ -39,7 +39,7 @@ export async function project(id){
    layers.push({type,start,end:start+Math.max(duration,play(steps,0)),style,frames})
   }
   const article=({paragraphs,text,...props},...steps)=>build('text')({width:1440,size:36,color:'#e7e6e3',background:'#000',...props,text:text??paragraphs?.join('\n')??'',article:true},...steps)
-  fn({article,card:build('card'),text:build('text'),rect:build('rect'),circle:build('circle'),line:build('line'),cue,time,wait:sec=>({sec}),to:(sec,to,ease='smooth')=>({sec,to,ease}),parallel:(...parallel)=>({parallel})})
+  fn({article,scene3D:(props,...steps)=>build('scene3d')({width:1920,height:1080,color:'#00b8bc',...props},...steps),card:build('card'),text:build('text'),rect:build('rect'),circle:build('circle'),line:build('line'),cue,time,wait:sec=>({sec}),to:(sec,to,ease='smooth')=>({sec,to,ease}),parallel:(...parallel)=>({parallel})})
   const source=fn.toString(),code=source.slice(source.indexOf('{',source.indexOf('=>'))+1,source.lastIndexOf('}'))
   const kept=(await call('motion')).layers.filter(l=>l.manual)
   return call('motion',{rev,code,layers:[...layers,...kept]})

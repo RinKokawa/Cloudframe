@@ -171,6 +171,7 @@ mod models {
         Circle,
         Line,
         Card,
+        Scene3d,
     }
     #[derive(ToSchema, Deserialize)]
     pub struct Layer {

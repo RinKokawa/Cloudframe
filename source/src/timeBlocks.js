@@ -24,8 +24,8 @@ export function retime(item, edge, delta, length) {
   return {start:start+shift,end:end+shift}
 }
 
-export const shapeNames={card:'媒体',text:'文字',rect:'矩形',line:'线条',circle:'圆形'}
-export const shapeIcons={card:'image',text:'type',rect:'rect',line:'line',circle:'circle'}
+export const shapeNames={scene3d:'三维场景',card:'媒体',text:'文字',rect:'矩形',line:'线条',circle:'圆形'}
+export const shapeIcons={scene3d:'layers',card:'image',text:'type',rect:'rect',line:'line',circle:'circle'}
 const trackNames={video:'补充视频',subtitle:'字幕片段',audio:'音频片段',motion:'Motion 片段'}
 const trackIcons={video:'film',subtitle:'cc',audio:'wave',motion:'layers'}
 export const layerTitle=l=>l.name||l.style?.title||l.style?.text||l.style?.asset?.split('/').pop()||shapeNames[l.type]||l.type

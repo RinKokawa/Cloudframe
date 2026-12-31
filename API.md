@@ -28,6 +28,18 @@ text({start, duration: 3, text: '晚安', x: 960, y: 200, opacity: 0, scale: .5}
 
 to 仅插值数值，支持 linear、smooth、in、out、back。多个步骤默认依次执行，parallel 让它们同时开始。层时长取 duration 和所有步骤完成时间的较大值。脚本在独立 Worker 中运行，2 秒超时，最多 300 层。请只运行自己信任的代码。不直接运行 React、Remotion 或 Motion Canvas 项目。
 
+### 实验性三维场景 scene3D（v0.8.2 标签之后的开发版）
+
+`scene3D()` 创建 `scene3d` 图层，当前提供一个程序化瓶身与双色胶囊场景，需要 WebGL2。旧版不能打开含此图层的工程。图层可与 2D 图形、文字叠加；非通用模型导入器。完整案例见 `source/examples/space.mjs`。
+
+```js
+scene3D({start:0,duration:5,count:96,seed:47,label:'AX–01',color:'#03c5cb',
+  shell:'#fff8ef',distance:12,yaw:-118,fov:37,speed:1},
+  to(1.7,{distance:8.55,yaw:6},'out'),to(3.3,{yaw:19,distance:7.8}))
+```
+
+`count` 为实例数（1–256，不代表同时在画面内的数量），`seed` 固定分布，`bottle:false` 隐藏瓶身。`distance` 取 6.5–20，`fov` 取 20–85 度，`yaw` 为瓶身朝向偏移（度），`heroScale` 为瓶身缩放。`speed` 是相对图层起点的本地时间倍率，推荐使用常量。直接提交图层时要提供正的 `width` 和 `height`；脚本默认是 1920×1080。瓶身文字由运行时绘制成材质，无需图片、模型文件或预渲染视频。
+
 ### 纯文本文章 article
 
 `article()` 生成一个原生 `text` 图层。标题 `title`、副标题 `subtitle`、作者 `author`、日期 `date`、栏目 `section` 均可选。正文用 `paragraphs` 字符串数组或换行分段的 `text`（优先，最多排版 50000 个 UTF-16 代码单元）。默认 `width:1440`、`size:36`、`leading:1.72`。换行由实际字体测量决定，不需要素材文件。

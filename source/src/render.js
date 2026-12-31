@@ -1,6 +1,7 @@
 import {compositeLens} from './lens.js'
 import {clipForeground, drawWing} from './wings.js'
 import {paintArticle} from './article.js'
+import {drawSpace} from './space.js'
 const limit = (x, a, b) => Math.max(a, Math.min(b, x))
 const ease = (x, m) =>
   m === 'linear'
@@ -184,7 +185,9 @@ function paintLayers(items,t,ctx,mc,project,player,repaint,world) {
     ctx.shadowColor = p.glow || 'transparent'
     ctx.shadowBlur = limit(p.blur || 0, 0, 100)
     ctx.beginPath()
-    if (l.type === 'card') {
+    if (l.type === 'scene3d') {
+      drawSpace(ctx,p,t-l.start,!player)
+    } else if (l.type === 'card') {
       const item = resource(l, project),
         n = item.node
       if (player && !item.bound) {
@@ -268,7 +271,7 @@ export function frameTimes(items, a, b) {
     }
     add(l.start)
     add(l.end)
-    if (l.type === 'card' && l.style.asset.startsWith('Assets/Videos/')) {
+    if (l.type === 'scene3d' || (l.type === 'card' && l.style.asset.startsWith('Assets/Videos/'))) {
       for (let i = Math.max(0, Math.ceil((l.start - a) * 60)); i < Math.min(l.end - a, b - a) * 60; i++)
         frames.add(i)
     }

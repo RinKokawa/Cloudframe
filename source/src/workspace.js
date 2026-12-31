@@ -260,6 +260,14 @@ export function workspace(api){
         commit()
       },options)
     }
+    if(l.type==='scene3d'){
+      const scene=section(group,'三维 · 胶囊与瓶身')
+      prop(scene,'瓶身文字','label',{type:'text'},'AX–01')
+      prop(scene,'胶囊数量','count',{min:1,max:256},80)
+      prop(scene,'视场角','fov',{min:20,max:85},37)
+      prop(scene,'相机距离','distance',{min:6.5,max:20},8)
+      prop(scene,'运动速度','speed',{min:0,max:5},1)
+    }
     if(l.type==='text')prop(group,'内容','text',{type:'text'},'')
     const r=row(group)
     properties.start=field(r,'开始 / s',l.start,v=>{l.end=Math.min(86400,l.end+v-l.start);l.start=v;commit()},{min:0,max:Math.min(86399.99,api.length()-.01)})
